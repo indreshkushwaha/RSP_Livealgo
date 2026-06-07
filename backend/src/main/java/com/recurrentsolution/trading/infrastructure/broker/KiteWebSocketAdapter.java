@@ -14,12 +14,15 @@ import com.zerodhatech.ticker.KiteTicker;
 import com.zerodhatech.ticker.OnConnect;
 import com.zerodhatech.ticker.OnDisconnect;
 import com.zerodhatech.ticker.OnError;
+import com.zerodhatech.ticker.OnOrderUpdate;
 import com.zerodhatech.ticker.OnTicks;
+import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
 import com.recurrentsolution.trading.runtime.event.SessionActivatedEvent;
 import com.recurrentsolution.trading.runtime.event.SessionExpiredEvent;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -85,9 +88,10 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
 
     private static final Logger log = LoggerFactory.getLogger(KiteWebSocketAdapter.class);
 
-    private final ApplicationProperties appProperties;
-    private final TickDispatcher tickDispatcher;
-    private final QuoteCache quoteCache;
+    private final ApplicationProperties    appProperties;
+    private final TickDispatcher           tickDispatcher;
+    private final QuoteCache               quoteCache;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** Lazily created; replaced on each call to connect(). */
     private volatile KiteTicker ticker;
@@ -112,10 +116,12 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
     public KiteWebSocketAdapter(
             ApplicationProperties appProperties,
             TickDispatcher tickDispatcher,
-            QuoteCache quoteCache) {
-        this.appProperties = appProperties;
+            QuoteCache quoteCache,
+            ApplicationEventPublisher eventPublisher) {
+        this.appProperties  = appProperties;
         this.tickDispatcher = tickDispatcher;
-        this.quoteCache = quoteCache;
+        this.quoteCache     = quoteCache;
+        this.eventPublisher = eventPublisher;
     }
 
     // ── Spring event listeners ────────────────────────────────────────────────
@@ -226,6 +232,31 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
                         log.error("KiteWebSocketAdapter: tick conversion failed for token [{}]: {}",
                                 tick.getInstrumentToken(), e.getMessage(), e);
                     }
+                }
+            }
+        });
+
+        newTicker.setOnOrderUpdateListener(new OnOrderUpdate() {
+            @Override
+            public void onOrderUpdate(com.zerodhatech.models.Order order) {
+                if (order == null || order.orderId == null) return;
+                try {
+                    log.info("KiteWebSocketAdapter: order update received orderId=[{}] status=[{}] symbol=[{}]",
+                            order.orderId, order.status, order.tradingSymbol);
+
+                    int filledQty = parseIntSafe(order.filledQuantity);
+                    eventPublisher.publishEvent(new OrderUpdateEvent(
+                            order.orderId,
+                            order.status,
+                            filledQty,
+                            order.averagePrice,
+                            order.statusMessage,
+                            order.tradingSymbol,
+                            Instant.now()
+                    ));
+                } catch (Exception e) {
+                    log.error("KiteWebSocketAdapter: failed to publish OrderUpdateEvent for orderId=[{}]: {}",
+                            order.orderId, e.getMessage(), e);
                 }
             }
         });
@@ -364,6 +395,12 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
     private static String safePrefix(String s) {
         if (s == null || s.length() < 4) return "***";
         return s.substring(0, 4) + "***";
+    }
+
+    private static int parseIntSafe(String s) {
+        if (s == null || s.isBlank()) return 0;
+        try { return Integer.parseInt(s.strip()); }
+        catch (NumberFormatException e) { return 0; }
     }
 
     @PreDestroy
