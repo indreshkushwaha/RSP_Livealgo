@@ -1,5 +1,8 @@
 package com.recurrentsolution.trading.application.port;
 
+import com.recurrentsolution.trading.domain.order.BrokerOrder;
+import com.recurrentsolution.trading.domain.order.BrokerOrderStatus;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,32 +17,32 @@ import java.util.UUID;
 public interface BrokerOrderRepository {
 
     /** Persist or update a BrokerOrder. */
-    <T> T save(T brokerOrder);
+    BrokerOrder save(BrokerOrder brokerOrder);
 
     /** Find a BrokerOrder by its internal UUID primary key. */
-    <T> Optional<T> findById(UUID id);
+    Optional<BrokerOrder> findById(UUID id);
 
     /**
      * Find a BrokerOrder by the broker-assigned order ID string.
      * This is the primary lookup path for order update callbacks from Kite.
      */
-    <T> Optional<T> findByBrokerOrderId(String brokerOrderId);
+    Optional<BrokerOrder> findByBrokerOrderId(String brokerOrderId);
 
     /**
-     * Find all BrokerOrders for a given Run, ordered by placement time.
+     * Find all BrokerOrders for a given Run, ordered by placement time ascending.
      * Used by the RunDetailPage API and the reconciliation service.
      */
-    <T> List<T> findByRunIdOrderByPlacedAt(UUID runId);
+    List<BrokerOrder> findByRunIdOrderByCreatedAt(UUID runId);
 
     /**
      * Find all BrokerOrders for a given Leg.
      * A leg may have multiple orders (entry attempt, retry, exit, etc.).
      */
-    <T> List<T> findByLegId(UUID legId);
+    List<BrokerOrder> findByLegId(UUID legId);
 
     /**
-     * Find all BrokerOrders in PENDING or OPEN status, across all runs.
-     * Used by the reconciliation service to detect stale orders.
+     * Find all BrokerOrders in the given statuses, across all runs.
+     * Used by the reconciliation service to detect stale or stuck orders.
      */
-    <T> List<T> findByStatusIn(List<String> statuses);
+    List<BrokerOrder> findByStatusIn(List<BrokerOrderStatus> statuses);
 }

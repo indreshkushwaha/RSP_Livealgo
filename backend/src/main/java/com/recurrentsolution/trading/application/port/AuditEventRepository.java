@@ -1,5 +1,7 @@
 package com.recurrentsolution.trading.application.port;
 
+import com.recurrentsolution.trading.domain.audit.AuditEvent;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,19 +25,21 @@ public interface AuditEventRepository {
      * Append a new audit event. The event is persisted immediately.
      *
      * <p>This method must NOT be called inside a broker-interacting transaction.
-     * Audit events should be committed even if the outer business transaction rolls back.</p>
+     * Audit events should be committed even if the outer business transaction rolls back.
+     * In practice: use a separate {@code @Transactional(propagation = REQUIRES_NEW)}
+     * on the adapter implementation.</p>
      */
-    <T> T save(T auditEvent);
+    AuditEvent save(AuditEvent auditEvent);
 
     /**
      * Find all audit events for a given Run, ordered by event time ascending.
      * The ordering is critical — the audit trail must be a chronological sequence.
      */
-    <T> List<T> findByRunIdOrderByOccurredAt(UUID runId);
+    List<AuditEvent> findByRunIdOrderByOccurredAt(UUID runId);
 
     /**
      * Find the most recent audit event for a Run with the given event type.
      * Used to check what the last known action was for a run.
      */
-    <T> Optional<T> findLatestByRunIdAndEventType(UUID runId, String eventType);
+    Optional<AuditEvent> findLatestByRunIdAndEventType(UUID runId, String eventType);
 }
