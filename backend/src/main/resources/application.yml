@@ -22,6 +22,19 @@ spring:
       max-lifetime: 1800000
       pool-name: TradingHikariPool
 
+  # ── Jackson ───────────────────────────────────────────────
+  # Instant → ISO-8601 string ("2024-06-07T10:30:00Z"), not epoch ms.
+  # LocalDate → "2024-06-07", not [2024, 6, 7].
+  # These settings MUST match the TypeScript types in domain.ts
+  # where all timestamps are typed as `string` (ISO) and dates as `string`.
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+      write-durations-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+    default-property-inclusion: non_null
+
   # ── JPA ───────────────────────────────────────────────────
   jpa:
     hibernate:
