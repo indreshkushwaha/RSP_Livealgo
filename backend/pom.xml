@@ -38,6 +38,27 @@
     </properties>
 
     <!-- ================================================================
+         REPOSITORIES — third-party deps not on Maven Central
+         ================================================================ -->
+    <!--
+        NOTE: The Kite Connect Java SDK (com.zerodhatech.kiteconnect:kiteconnect:3.1.1)
+        is NOT published to Maven Central or JitPack (repo is private).
+        It must be installed into the local Maven repository manually before building:
+
+          curl -Lo kiteconnect-3.1.1.jar \
+            https://github.com/zerodha/javakiteconnect/releases/download/v3.1.1/kiteconnect.jar
+
+          mvn install:install-file \
+            -Dfile=kiteconnect-3.1.1.jar \
+            -DgroupId=com.zerodhatech.kiteconnect \
+            -DartifactId=kiteconnect \
+            -Dversion=3.1.1 \
+            -Dpackaging=jar
+
+        In CI the Makefile target `make install-kite-sdk` automates this step.
+    -->
+
+    <!-- ================================================================
          DEPENDENCIES
          ================================================================ -->
     <dependencies>
@@ -105,6 +126,20 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- ── Kite Connect Java SDK ──────────────────────────────────
+             Zerodha's official Java client for Kite Connect API v3.
+             Source: https://github.com/zerodhatech/javakiteconnect
+             Provides: KiteConnect (REST), KiteTicker (WebSocket tick data).
+
+             IMPORTANT: This jar is NOT on Maven Central. Install manually before building:
+               make install-kite-sdk     (see Makefile)
+        ── -->
+        <dependency>
+            <groupId>com.zerodhatech.kiteconnect</groupId>
+            <artifactId>kiteconnect</artifactId>
+            <version>3.1.1</version>
         </dependency>
 
         <!-- ── Configuration ── -->

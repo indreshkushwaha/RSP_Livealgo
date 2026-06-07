@@ -68,9 +68,10 @@ help:
 	@printf "  $(GREEN)make full-down$(RESET)    Stop all services in Docker\n"
 	@echo ""
 	@printf "$(CYAN)Maintenance:$(RESET)\n"
-	@printf "  $(GREEN)make clean$(RESET)        Remove containers, volumes, build artifacts\n"
-	@printf "  $(GREEN)make lint$(RESET)         Lint frontend TypeScript\n"
-	@printf "  $(GREEN)make type-check$(RESET)   TypeScript type check\n"
+	@printf "  $(GREEN)make clean$(RESET)            Remove containers, volumes, build artifacts\n"
+	@printf "  $(GREEN)make lint$(RESET)             Lint frontend TypeScript\n"
+	@printf "  $(GREEN)make type-check$(RESET)       TypeScript type check\n"
+	@printf "  $(GREEN)make install-kite-sdk$(RESET) Install Kite Connect SDK into local Maven repo\n"
 	@echo ""
 
 # ── Infrastructure ────────────────────────────────────────────
@@ -178,6 +179,21 @@ full-down:
 	docker compose -f docker-compose.full.yml down
 
 # ── Maintenance ───────────────────────────────────────────────
+.PHONY: install-kite-sdk
+install-kite-sdk:
+	@printf "$(CYAN)==> Installing Kite Connect Java SDK into local Maven repository...$(RESET)\n"
+	@KITE_JAR="/tmp/kiteconnect-3.1.1.jar"; \
+	curl -fsSLo "$$KITE_JAR" \
+	  "https://github.com/zerodha/javakiteconnect/releases/download/v3.1.1/kiteconnect.jar" && \
+	mvn install:install-file \
+	  -Dfile="$$KITE_JAR" \
+	  -DgroupId=com.zerodhatech.kiteconnect \
+	  -DartifactId=kiteconnect \
+	  -Dversion=3.1.1 \
+	  -Dpackaging=jar \
+	  -q && \
+	printf "$(GREEN)✓ Kite SDK 3.1.1 installed to local Maven repository.$(RESET)\n"
+
 .PHONY: clean
 clean:
 	@printf "$(CYAN)==> Stopping and removing all containers + volumes...$(RESET)\n"
