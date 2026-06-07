@@ -1,0 +1,77 @@
+/**
+ * Run service — pure API call functions (no React hooks, no store access).
+ *
+ * Design principle: Services are framework-agnostic.
+ *   - No useQuery / useMutation here — that belongs in hooks/
+ *   - No Zustand store reads/writes here — that belongs in hooks/
+ *   - Just: function(params) → Promise<data>
+ *
+ * Why this separation?
+ *   Services are independently unit-testable with just axios-mock-adapter.
+ *   Hooks are tested with @testing-library/react.
+ *   Mixing them makes both harder to test.
+ */
+
+import apiClient from './apiClient'
+import type { Run, Leg, BrokerOrder, AuditEvent, RunState, PageResponse } from '@/types'
+
+// ── Query parameter types ───────────────────────────────────────────────
+export interface ListRunsParams {
+  status?: string
+  instrument?: string
+  page?: number
+  size?: number
+}
+
+// ── Run CRUD ────────────────────────────────────────────────────────────
+
+/** Fetch all runs (paginated). */
+export async function listRuns(params?: ListRunsParams): Promise<PageResponse<Run>> {
+  const { data } = await apiClient.get<PageResponse<Run>>('/v1/runs', { params })
+  return data
+}
+
+/** Fetch a single run by ID including its legs. */
+export async function getRun(runId: string): Promise<Run> {
+  const { data } = await apiClient.get<Run>(`/v1/runs/${runId}`)
+  return data
+}
+
+/** Fetch all legs for a run. */
+export async function getRunLegs(runId: string): Promise<Leg[]> {
+  const { data } = await apiClient.get<Leg[]>(`/v1/runs/${runId}/legs`)
+  return data
+}
+
+/** Fetch all broker orders for a run. */
+export async function getRunOrders(runId: string): Promise<BrokerOrder[]> {
+  const { data } = await apiClient.get<BrokerOrder[]>(`/v1/runs/${runId}/orders`)
+  return data
+}
+
+/** Fetch state transition history for a run. */
+export async function getRunStateHistory(runId: string): Promise<RunState[]> {
+  const { data } = await apiClient.get<RunState[]>(`/v1/runs/${runId}/states`)
+  return data
+}
+
+/** Fetch audit events for a run. */
+export async function getRunAuditEvents(runId: string): Promise<AuditEvent[]> {
+  const { data } = await apiClient.get<AuditEvent[]>(`/v1/runs/${runId}/audit`)
+  return data
+}
+
+// ── Run mutations ───────────────────────────────────────────────────────
+
+/** Trigger manual square-off for a run. */
+export async function squareOffRun(runId: string): Promise<Run> {
+  const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/square-off`)
+  return data
+}
+
+// ── System ──────────────────────────────────────────────────────────────
+
+export async function ping(): Promise<{ status: string; timestamp: string }> {
+  const { data } = await apiClient.get('/v1/system/ping')
+  return data
+}

@@ -1,0 +1,128 @@
+/**
+ * React Query hooks for Run data.
+ *
+ * Why hooks instead of calling services directly in components?
+ *   1. Query key management — all run queries use the same key structure,
+ *      so cache invalidation after a mutation hits the right queries.
+ *   2. Loading/error state — components get isLoading, isError, data
+ *      without any local useState.
+ *   3. Background refetching — React Query re-fetches stale data
+ *      automatically without the component knowing.
+ *   4. Deduplication — two components using useRun(id) for the same ID
+ *      make only ONE HTTP request.
+ *
+ * Query key convention:
+ *   ['runs']                → all runs list
+ *   ['runs', id]            → single run
+ *   ['runs', id, 'legs']    → legs for a run
+ *   ['runs', id, 'orders']  → orders for a run
+ *   ['runs', id, 'states']  → state history
+ *   ['runs', id, 'audit']   → audit events
+ */
+
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  listRuns, getRun, getRunLegs, getRunOrders,
+  getRunStateHistory, getRunAuditEvents, squareOffRun,
+  type ListRunsParams,
+} from '@/services/runService'
+
+// ── Query keys (exported so tests and mutations can reference them) ──────
+export const runQueryKeys = {
+  all:        () => ['runs'] as const,
+  list:       (params?: ListRunsParams) => ['runs', 'list', params] as const,
+  detail:     (id: string) => ['runs', id] as const,
+  legs:       (id: string) => ['runs', id, 'legs'] as const,
+  orders:     (id: string) => ['runs', id, 'orders'] as const,
+  states:     (id: string) => ['runs', id, 'states'] as const,
+  audit:      (id: string) => ['runs', id, 'audit'] as const,
+} as const
+
+// ── Queries ──────────────────────────────────────────────────────────────
+
+/**
+ * Fetch the paginated list of runs.
+ * Refreshes every 30s — enough for the runs list.
+ * Real-time P&L updates come via WebSocket, not this hook.
+ */
+export function useRuns(params?: ListRunsParams) {
+  return useQuery({
+    queryKey: runQueryKeys.list(params),
+    queryFn: () => listRuns(params),
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * Fetch a single run's full details.
+ * Used on the run detail page.
+ */
+export function useRun(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.detail(runId),
+    queryFn: () => getRun(runId),
+    enabled: Boolean(runId),
+    staleTime: 15_000,
+  })
+}
+
+/** Fetch all legs for a run. */
+export function useRunLegs(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.legs(runId),
+    queryFn: () => getRunLegs(runId),
+    enabled: Boolean(runId),
+    staleTime: 15_000,
+  })
+}
+
+/** Fetch broker orders for a run. */
+export function useRunOrders(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.orders(runId),
+    queryFn: () => getRunOrders(runId),
+    enabled: Boolean(runId),
+    staleTime: 15_000,
+  })
+}
+
+/** Fetch state transition history for a run. */
+export function useRunStateHistory(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.states(runId),
+    queryFn: () => getRunStateHistory(runId),
+    enabled: Boolean(runId),
+    staleTime: 60_000,  // State history changes infrequently
+  })
+}
+
+/** Fetch audit events for a run. */
+export function useRunAuditEvents(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.audit(runId),
+    queryFn: () => getRunAuditEvents(runId),
+    enabled: Boolean(runId),
+    staleTime: 30_000,
+  })
+}
+
+// ── Mutations ────────────────────────────────────────────────────────────
+
+/**
+ * Manual square-off mutation.
+ * On success: invalidates the run detail and runs list so they re-fetch
+ * with the new SQUARING_OFF status.
+ */
+export function useSquareOffRun() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (runId: string) => squareOffRun(runId),
+    onSuccess: (updatedRun) => {
+      // Update the run in cache immediately (optimistic-ish)
+      queryClient.setQueryData(runQueryKeys.detail(updatedRun.id), updatedRun)
+      // Invalidate list so the status change appears
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
+    },
+  })
+}

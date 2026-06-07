@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { Activity, BarChart2, Settings } from 'lucide-react'
+import { useWsStatus } from '@/store/wsStore'
 
 /**
  * Top navigation bar.
@@ -9,11 +10,24 @@ import { Activity, BarChart2, Settings } from 'lucide-react'
  */
 export default function TopNav() {
   const location = useLocation()
+  const wsStatus = useWsStatus()
 
   const isActive = (path: string) =>
     location.pathname.startsWith(path)
       ? 'text-brand-400 border-b-2 border-brand-400'
       : 'text-slate-400 hover:text-slate-100'
+
+  const dotClass =
+    wsStatus === 'connected'  ? 'bg-green-400' :
+    wsStatus === 'connecting' ? 'bg-yellow-400 animate-pulse' :
+    wsStatus === 'error'      ? 'bg-red-400' :
+    'bg-slate-500'
+
+  const wsLabel =
+    wsStatus === 'connected'  ? 'Live' :
+    wsStatus === 'connecting' ? 'Connecting' :
+    wsStatus === 'error'      ? 'Error' :
+    'Offline'
 
   return (
     <header className="sticky top-0 z-50 bg-surface-900 border-b border-slate-800 shadow-lg">
@@ -49,10 +63,9 @@ export default function TopNav() {
 
           {/* Connection status + settings */}
           <div className="flex items-center gap-3">
-            {/* Live indicator — will be wired to WS state later */}
             <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-500 animate-pulse-slow" aria-label="Disconnected" />
-              <span className="hidden sm:inline text-xs text-slate-500">Offline</span>
+              <span className={`w-2 h-2 rounded-full ${dotClass}`} aria-label={wsLabel} />
+              <span className="hidden sm:inline text-xs text-slate-500">{wsLabel}</span>
             </div>
             <button
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors touch-target"
