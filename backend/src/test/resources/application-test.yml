@@ -1,0 +1,21 @@
+# ============================================================
+# TEST CONFIGURATION
+# Overrides only what's different for tests.
+# Testcontainers provides the real PostgreSQL — no H2.
+# ============================================================
+
+spring:
+  datasource:
+    # Overridden at runtime by @DynamicPropertySource in test base classes
+    url: ${TEST_DB_URL:jdbc:tc:postgresql:15:///trading_test_db}
+    username: test
+    password: test
+  jpa:
+    show-sql: true
+  flyway:
+    enabled: true
+
+logging:
+  level:
+    com.recurrentsolution.trading: DEBUG
+    org.testcontainers: INFO

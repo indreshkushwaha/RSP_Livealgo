@@ -1,0 +1,81 @@
+# =============================================================
+# docker-compose.full.yml — RUN EVERYTHING IN DOCKER
+# =============================================================
+# Starts postgres + backend + frontend all containerised.
+# Use for staging-like local testing.
+#
+# Usage:
+#   docker compose -f docker-compose.full.yml up --build
+# =============================================================
+
+version: "3.9"
+
+services:
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: trading_postgres_full
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       trading_db
+      POSTGRES_USER:     trading_user
+      POSTGRES_PASSWORD: trading_pass
+    volumes:
+      - postgres_data_full:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trading_user -d trading_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - trading_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: trading_backend
+    restart: unless-stopped
+    environment:
+      DB_URL:       jdbc:postgresql://postgres:5432/trading_db
+      DB_USER:      trading_user
+      DB_PASSWORD:  trading_pass
+      SERVER_PORT:  8080
+      KITE_API_KEY: ${KITE_API_KEY}
+      KITE_API_SECRET: ${KITE_API_SECRET}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - trading_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: trading_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - trading_net
+
+volumes:
+  postgres_data_full:
+    driver: local
+
+networks:
+  trading_net:
+    driver: bridge

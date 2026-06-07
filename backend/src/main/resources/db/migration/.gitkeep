@@ -1,0 +1,3 @@
+-- Placeholder — Flyway migrations start in Phase 3 (PostgreSQL + Flyway).
+-- This file exists only to keep the db/migration directory in git.
+-- Do not add real schema DDL here.

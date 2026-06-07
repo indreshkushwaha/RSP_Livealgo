@@ -1,0 +1,84 @@
+# ============================================================
+# .gitignore — Live Algo Trading Platform
+# ============================================================
+
+# ── Secrets — NEVER COMMIT ──────────────────────────────────
+.env.local
+.env.production
+.env.*.local
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
+
+# ── Java / Maven ─────────────────────────────────────────────
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+!backend/.mvn/wrapper/maven-wrapper.properties
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+replay_pid*
+
+# ── IDE ───────────────────────────────────────────────────────
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/settings.json
+.vscode/launch.json
+.vscode/*.code-snippets
+*.sublime-workspace
+.project
+.classpath
+.settings/
+.factorypath
+nbproject/
+*.nbattrs
+
+# ── Node / Frontend ──────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.npm
+
+# ── Docker ───────────────────────────────────────────────────
+# Don't ignore docker-compose files themselves
+.docker/
+
+# ── OS ────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ── Logs ──────────────────────────────────────────────────────
+*.log
+logs/
+*.log.*
+
+# ── Test coverage ─────────────────────────────────────────────
+backend/target/site/
+.nyc_output/
+
+# ── Temporary ─────────────────────────────────────────────────
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.cache/
