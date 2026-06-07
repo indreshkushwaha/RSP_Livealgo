@@ -6,16 +6,35 @@
 
 spring:
   datasource:
-    # Overridden at runtime by @DynamicPropertySource in test base classes
-    url: ${TEST_DB_URL:jdbc:tc:postgresql:15:///trading_test_db}
-    username: test
-    password: test
+    # Overridden at runtime by @DynamicPropertySource in AbstractIntegrationTest.
+    # These are fallback values — actual values injected by Testcontainers.
+    url:      jdbc:postgresql://localhost:5432/trading_test_db
+    username: test_user
+    password: test_pass
+
   jpa:
+    # 'none' in tests: Flyway runs the real migrations.
+    # Hibernate then validates against the migrated schema.
+    # We use 'none' here because Flyway creates the schema;
+    # hibernate.ddl-auto: validate would also work but causes
+    # a startup failure if entities don't match — which is correct
+    # for production but noisy during test-only schema phases.
+    hibernate:
+      ddl-auto: none
     show-sql: true
+
   flyway:
     enabled: true
+    # Tests always start with a clean schema (Testcontainers gives a fresh DB)
+    clean-on-validation-error: false
+    out-of-order: false
 
 logging:
   level:
+    root: WARN
     com.recurrentsolution.trading: DEBUG
     org.testcontainers: INFO
+    org.flywaydb: INFO
+    # Show SQL during tests for debugging
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE

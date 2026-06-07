@@ -1,43 +1,29 @@
 package com.recurrentsolution.trading.bootstrap;
 
+import com.recurrentsolution.trading.infrastructure.persistence.AbstractIntegrationTest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Smoke test: verifies the Spring context loads successfully with a real PostgreSQL container.
+ * Application context smoke test.
  *
- * Why Testcontainers instead of H2?
- *   - H2 has dialect differences that hide real SQL bugs.
- *   - PostgreSQL-specific features (JSONB, sequences, advisory locks) would break under H2.
- *   - This test guarantees the application ACTUALLY starts against a real database engine.
+ * Verifies the Spring application context starts successfully
+ * with a real PostgreSQL database and all Flyway migrations applied.
+ *
+ * Extends AbstractIntegrationTest to reuse the shared Testcontainer —
+ * this means the same Postgres container is used for both the context
+ * load test and the FlywayMigrationTest, avoiding double container startup.
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers
-class TradingPlatformApplicationTest {
-
-    @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine")
-            .withDatabaseName("trading_test_db")
-            .withUsername("test")
-            .withPassword("test");
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-    }
+class TradingPlatformApplicationTest extends AbstractIntegrationTest {
 
     @Test
+    @DisplayName("Spring application context should load with Flyway migrations applied")
     void contextLoads() {
-        // If the context fails to start, this test fails with a detailed error.
-        // No assertions needed — the act of loading IS the assertion.
+        // Context loading IS the assertion.
+        // If Flyway fails, Spring context fails, this test fails.
     }
 }
