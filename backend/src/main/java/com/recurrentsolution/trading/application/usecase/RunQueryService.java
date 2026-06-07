@@ -1,0 +1,126 @@
+package com.recurrentsolution.trading.application.usecase;
+
+import com.recurrentsolution.trading.application.dto.AuditEventResponse;
+import com.recurrentsolution.trading.application.dto.BrokerOrderResponse;
+import com.recurrentsolution.trading.application.dto.LegResponse;
+import com.recurrentsolution.trading.application.dto.RunResponse;
+import com.recurrentsolution.trading.application.port.AuditEventRepository;
+import com.recurrentsolution.trading.application.port.BrokerOrderRepository;
+import com.recurrentsolution.trading.application.port.LegRepository;
+import com.recurrentsolution.trading.application.port.RunRepository;
+import com.recurrentsolution.trading.shared.exception.EntityNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * RunQueryService — read-only queries for the REST layer.
+ *
+ * <h2>Why a separate query service instead of putting reads in use cases?</h2>
+ * Command use cases ({@code CreateRunUseCase}, etc.) have @Transactional with
+ * read-write propagation. Read queries are better isolated:
+ * <ul>
+ *   <li>{@code @Transactional(readOnly = true)} hints to the JPA provider to skip
+ *       dirty checking and flush before queries — reduces overhead on read paths.</li>
+ *   <li>Clear separation of Commands (mutating) vs Queries (read-only) follows
+ *       the CQRS principle at the application layer level.</li>
+ * </ul>
+ *
+ * <h2>No broker calls here</h2>
+ * All methods in this service are pure database reads.
+ */
+@Service
+@Transactional(readOnly = true)
+public class RunQueryService {
+
+    private final RunRepository          runRepository;
+    private final LegRepository          legRepository;
+    private final BrokerOrderRepository  brokerOrderRepository;
+    private final AuditEventRepository   auditEventRepository;
+
+    public RunQueryService(
+            RunRepository runRepository,
+            LegRepository legRepository,
+            BrokerOrderRepository brokerOrderRepository,
+            AuditEventRepository auditEventRepository) {
+        this.runRepository        = Objects.requireNonNull(runRepository);
+        this.legRepository        = Objects.requireNonNull(legRepository);
+        this.brokerOrderRepository = Objects.requireNonNull(brokerOrderRepository);
+        this.auditEventRepository = Objects.requireNonNull(auditEventRepository);
+    }
+
+    /**
+     * Return all runs ordered by creation time descending (most recent first).
+     * Used by the {@code GET /v1/runs} endpoint.
+     */
+    public List<RunResponse> findAllRuns() {
+        return runRepository.findAllOrderedByCreatedAtDesc()
+            .stream()
+            .map(RunResponse::from)
+            .toList();
+    }
+
+    /**
+     * Return a single run by ID.
+     * Used by the {@code GET /v1/runs/{id}} endpoint.
+     *
+     * @throws EntityNotFoundException if the run does not exist
+     */
+    public RunResponse findRunById(UUID runId) {
+        return runRepository.findById(runId)
+            .map(RunResponse::from)
+            .orElseThrow(() -> new EntityNotFoundException("Run", runId));
+    }
+
+    /**
+     * Return all legs for a run, ordered by leg number.
+     * Used by the {@code GET /v1/runs/{id}/legs} endpoint.
+     *
+     * @throws EntityNotFoundException if the run does not exist
+     */
+    public List<LegResponse> findLegsByRunId(UUID runId) {
+        // Verify run exists before querying legs — better error message
+        if (runRepository.findById(runId).isEmpty()) {
+            throw new EntityNotFoundException("Run", runId);
+        }
+        return legRepository.findByRunIdOrderByLegNumber(runId)
+            .stream()
+            .map(LegResponse::from)
+            .toList();
+    }
+
+    /**
+     * Return all broker orders for a run, ordered by creation time.
+     * Used by the {@code GET /v1/runs/{id}/orders} endpoint.
+     *
+     * @throws EntityNotFoundException if the run does not exist
+     */
+    public List<BrokerOrderResponse> findOrdersByRunId(UUID runId) {
+        if (runRepository.findById(runId).isEmpty()) {
+            throw new EntityNotFoundException("Run", runId);
+        }
+        return brokerOrderRepository.findByRunIdOrderByCreatedAt(runId)
+            .stream()
+            .map(BrokerOrderResponse::from)
+            .toList();
+    }
+
+    /**
+     * Return the full audit trail for a run, ordered by event time.
+     * Used by the {@code GET /v1/runs/{id}/audit} endpoint.
+     *
+     * @throws EntityNotFoundException if the run does not exist
+     */
+    public List<AuditEventResponse> findAuditEventsByRunId(UUID runId) {
+        if (runRepository.findById(runId).isEmpty()) {
+            throw new EntityNotFoundException("Run", runId);
+        }
+        return auditEventRepository.findByRunIdOrderByOccurredAt(runId)
+            .stream()
+            .map(AuditEventResponse::from)
+            .toList();
+    }
+}
