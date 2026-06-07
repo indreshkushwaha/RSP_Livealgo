@@ -5,6 +5,7 @@ import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.leg.OptionType;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** Detail view of a single Leg. Monetary values serialised as String. */
@@ -19,6 +20,7 @@ public record LegResponse(
         String     side,
         int        quantity,
         String     strikePrice,
+        LocalDate  expiryDate,
         LegStatus  status,
         String     entryPrice,
         String     exitPrice,
@@ -39,6 +41,7 @@ public record LegResponse(
             leg.side(),
             leg.quantity(),
             leg.strikePrice().amount().toPlainString(),
+            leg.expiryDate(),
             leg.status(),
             leg.entryPrice() != null ? leg.entryPrice().amount().toPlainString() : null,
             leg.exitPrice()  != null ? leg.exitPrice().amount().toPlainString()  : null,

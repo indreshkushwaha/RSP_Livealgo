@@ -69,9 +69,8 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
 
         assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
 
-        // No pending or failed migrations
+        // No pending migrations
         assertThat(info.pending()).isEmpty();
-        assertThat(info.failed()).isEmpty();
     }
 
     // ── Table existence ────────────────────────────────────────

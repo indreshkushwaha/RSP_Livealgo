@@ -5,6 +5,7 @@ import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.shared.exception.InvalidStateTransitionException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -70,6 +71,7 @@ public class Leg {
     private final String     side;         // "BUY" or "SELL"
     private final int        quantity;     // total qty (positive; sign encoded in side)
     private final Money      strikePrice;
+    private final LocalDate  expiryDate;  // the option contract's expiry
 
     // ── Mutable state ─────────────────────────────────────────────────────
     private LegStatus status;
@@ -101,6 +103,7 @@ public class Leg {
             String side,
             int quantity,
             Money strikePrice,
+            LocalDate expiryDate,
             LegStatus status,
             UUID entryOrderId,
             Money entryPrice,
@@ -119,6 +122,7 @@ public class Leg {
         this.side         = Objects.requireNonNull(side);
         this.quantity     = quantity;
         this.strikePrice  = Objects.requireNonNull(strikePrice);
+        this.expiryDate   = Objects.requireNonNull(expiryDate);
         this.status       = Objects.requireNonNull(status);
         this.entryOrderId = entryOrderId;
         this.entryPrice   = entryPrice;
@@ -152,7 +156,8 @@ public class Leg {
             OptionType optionType,
             boolean isBuy,
             int quantity,
-            Money strikePrice) {
+            Money strikePrice,
+            LocalDate expiryDate) {
         if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive, got: " + quantity);
         if (legNumber <= 0) throw new IllegalArgumentException("legNumber must be positive, got: " + legNumber);
         Instant now = Instant.now();
@@ -165,6 +170,7 @@ public class Leg {
             isBuy ? "BUY" : "SELL",
             quantity,
             strikePrice,
+            Objects.requireNonNull(expiryDate),
             LegStatus.PENDING,
             null, null, null, null, null, null, null,
             now, now
@@ -183,6 +189,7 @@ public class Leg {
             String side,
             int quantity,
             Money strikePrice,
+            LocalDate expiryDate,
             LegStatus status,
             UUID entryOrderId,
             Money entryPrice,
@@ -193,7 +200,7 @@ public class Leg {
             Money legPnl,
             Instant createdAt,
             Instant updatedAt) {
-        return new Leg(id, runId, legNumber, instrument, optionType, side, quantity, strikePrice,
+        return new Leg(id, runId, legNumber, instrument, optionType, side, quantity, strikePrice, expiryDate,
                 status, entryOrderId, entryPrice, entryAt,
                 exitOrderId, exitPrice, exitAt, legPnl, createdAt, updatedAt);
     }
@@ -297,6 +304,7 @@ public class Leg {
     public String      side()          { return side;         }
     public int         quantity()      { return quantity;     }
     public Money       strikePrice()   { return strikePrice;  }
+    public LocalDate   expiryDate()    { return expiryDate;   }
     public LegStatus   status()        { return status;       }
     public UUID        entryOrderId()  { return entryOrderId; }
     public Money       entryPrice()    { return entryPrice;   }
