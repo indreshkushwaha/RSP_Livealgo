@@ -1,0 +1,46 @@
+# =============================================================
+# frontend/.dockerignore
+# =============================================================
+# Controls what is sent to Docker build daemon as build context.
+#
+# Critical exclusion: node_modules/
+#   This directory can be 200-400 MB.
+#   The Dockerfile runs `npm ci` inside the image, so the host's
+#   node_modules must NOT be copied — it would override the clean
+#   in-container install and can cause platform mismatch bugs
+#   (e.g. host is macOS arm64, container is linux/amd64).
+# =============================================================
+
+# Dependencies — re-installed inside the container by `npm ci`
+node_modules/
+
+# Build output — rebuilt inside container
+dist/
+.vite/
+
+# Test output
+coverage/
+
+# Git metadata
+.git/
+.gitignore
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Environment files — secrets must not enter images
+.env
+.env.local
+.env.*
+
+# Docker files themselves
+Dockerfile*
+nginx.conf
+
+# Documentation
+README*

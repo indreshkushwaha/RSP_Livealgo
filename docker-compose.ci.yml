@@ -1,0 +1,57 @@
+# =============================================================
+# docker-compose.ci.yml — CONTINUOUS INTEGRATION
+# =============================================================
+# Minimal compose file for CI pipelines (GitHub Actions, etc.)
+#
+# What it provides:
+#   - PostgreSQL for integration tests that need a real DB
+#     outside of Testcontainers (e.g. Flyway migration checks)
+#
+# What it does NOT include:
+#   - pgAdmin (no UI needed in CI)
+#   - Backend/frontend services (CI builds these separately)
+#   - Volume persistence (CI is ephemeral — no data survives)
+#   - Custom postgres config (default is fine for CI speed)
+#
+# Usage in CI:
+#   docker compose -f docker-compose.ci.yml up -d
+#   # run tests
+#   docker compose -f docker-compose.ci.yml down
+# =============================================================
+
+
+services:
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: trading_postgres_ci
+    # No restart — CI containers should fail fast
+    restart: "no"
+    environment:
+      POSTGRES_DB:       trading_db
+      POSTGRES_USER:     trading_user
+      POSTGRES_PASSWORD: trading_pass
+      # Disable fsync in CI — trades durability for speed.
+      # Safe because CI data is ephemeral and we don't care about crash recovery.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: >
+      postgres
+      -c fsync=off
+      -c synchronous_commit=off
+      -c full_page_writes=off
+      -c max_connections=50
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trading_user -d trading_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    # tmpfs: store data in RAM — fastest possible I/O for tests
+    tmpfs:
+      - /var/lib/postgresql/data
+
+networks:
+  default:
+    driver: bridge

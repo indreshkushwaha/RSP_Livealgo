@@ -1,0 +1,50 @@
+# =============================================================
+# backend/.dockerignore
+# =============================================================
+# Controls what gets sent to the Docker build daemon as context.
+# Everything listed here is EXCLUDED from the build context.
+#
+# Why this matters:
+#   Without this file, `docker build` sends the entire backend/
+#   directory to the daemon — including target/ (compiled JARs,
+#   test reports, downloaded JARs) which can be 200-500 MB.
+#   This makes every build slow even if nothing changed.
+#
+# With this file:
+#   Only pom.xml + src/ + .mvn/ are sent → context is ~100 KB.
+# =============================================================
+
+# Maven build output — never needed in image
+target/
+
+# Git metadata — not needed
+.git/
+.gitignore
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# Test reports and coverage (not needed in production image)
+target/surefire-reports/
+target/site/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Local env files — never bake secrets into images
+.env
+.env.local
+.env.*
+
+# Docker files themselves (no recursive docker-in-docker)
+Dockerfile*
+docker-compose*
+
+# Documentation
+README*
+docs/

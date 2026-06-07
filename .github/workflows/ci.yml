@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+
+  # ── Backend Tests ─────────────────────────────────────────
+  backend-test:
+    name: Backend — Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      # Testcontainers manages its own Postgres container — no external DB needed
+      - name: Run unit + integration tests
+        working-directory: backend
+        run: mvn verify -B --no-transfer-progress
+        env:
+          DOCKER_HOST: unix:///var/run/docker.sock
+
+      - name: Build production JAR
+        working-directory: backend
+        run: mvn package -DskipTests -B --no-transfer-progress
+
+  # ── Frontend Tests ────────────────────────────────────────
+  frontend-test:
+    name: Frontend — Type Check, Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type check
+        working-directory: frontend
+        run: npm run type-check
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run tests
+        working-directory: frontend
+        run: npm test -- --run
+
+      - name: Build production bundle
+        working-directory: frontend
+        run: npm run build
