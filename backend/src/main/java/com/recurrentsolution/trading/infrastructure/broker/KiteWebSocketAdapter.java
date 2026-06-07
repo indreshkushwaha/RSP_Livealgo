@@ -5,6 +5,7 @@ import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.common.Quote;
 import com.recurrentsolution.trading.infrastructure.config.ApplicationProperties;
+import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.market.TickDispatcher;
 import com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException;
 import com.zerodhatech.models.Depth;
@@ -14,9 +15,12 @@ import com.zerodhatech.ticker.OnConnect;
 import com.zerodhatech.ticker.OnDisconnect;
 import com.zerodhatech.ticker.OnError;
 import com.zerodhatech.ticker.OnTicks;
+import com.recurrentsolution.trading.runtime.event.SessionActivatedEvent;
+import com.recurrentsolution.trading.runtime.event.SessionExpiredEvent;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -83,6 +87,7 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
 
     private final ApplicationProperties appProperties;
     private final TickDispatcher tickDispatcher;
+    private final QuoteCache quoteCache;
 
     /** Lazily created; replaced on each call to connect(). */
     private volatile KiteTicker ticker;
@@ -106,9 +111,43 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
 
     public KiteWebSocketAdapter(
             ApplicationProperties appProperties,
-            TickDispatcher tickDispatcher) {
+            TickDispatcher tickDispatcher,
+            QuoteCache quoteCache) {
         this.appProperties = appProperties;
         this.tickDispatcher = tickDispatcher;
+        this.quoteCache = quoteCache;
+    }
+
+    // ── Spring event listeners ────────────────────────────────────────────────
+
+    /**
+     * React to a successful broker login by connecting the Kite tick feed.
+     *
+     * <p>Published by {@code BrokerLoginUseCase.login()} after the session is persisted
+     * to the database. Calling {@link #connect(String)} here decouples the use case
+     * from the WebSocket infrastructure — the use case only knows about the event.</p>
+     *
+     * @param event  the activation event carrying the new access token
+     */
+    @EventListener
+    public void onSessionActivated(SessionActivatedEvent event) {
+        log.info("KiteWebSocketAdapter: SessionActivatedEvent received for userId={} — connecting tick feed",
+                event.userId());
+        connect(event.accessToken());
+    }
+
+    /**
+     * React to a session expiry or invalidation by disconnecting the tick feed and
+     * clearing stale quote data.
+     *
+     * @param event  the expiry event carrying the reason
+     */
+    @EventListener
+    public void onSessionExpired(SessionExpiredEvent event) {
+        log.warn("KiteWebSocketAdapter: SessionExpiredEvent received (reason={}) — disconnecting tick feed",
+                event.reason());
+        disconnect();
+        quoteCache.clear();
     }
 
     // ── KiteTickWebSocketPort ────────────────────────────────────────────────

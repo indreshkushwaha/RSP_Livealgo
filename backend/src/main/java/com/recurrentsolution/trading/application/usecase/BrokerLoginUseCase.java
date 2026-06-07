@@ -8,9 +8,12 @@ import com.recurrentsolution.trading.application.port.BrokerSessionRepository;
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
 import com.recurrentsolution.trading.domain.common.BrokerName;
 import com.recurrentsolution.trading.domain.session.BrokerSession;
+import com.recurrentsolution.trading.runtime.event.SessionActivatedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -25,11 +28,13 @@ import java.util.Objects;
  *     │
  *     ├─ brokerClient.generateSession()   ← network call, NO database connection held
  *     │
- *     └─ persistSession()                 ← @Transactional, pure DB
- *           deactivateAllSessions()
- *           BrokerSession.create()
- *           brokerSessionRepository.save()
- *           auditEventRepository.save()
+ *     ├─ persistSession()                 ← @Transactional, pure DB
+ *     │     deactivateAllSessions()
+ *     │     BrokerSession.create()
+ *     │     brokerSessionRepository.save()
+ *     │     auditEventRepository.save()
+ *     │
+ *     └─ publisher.publishEvent(SessionActivatedEvent)  ← fires after TX commits
  * </pre>
  *
  * <p>The {@code @Transactional} annotation is only on {@code persistSession()},
@@ -42,6 +47,13 @@ import java.util.Objects;
  * (injected in the constructor). This is necessary because Spring's @Transactional
  * proxy does NOT intercept self-calls (calls via {@code this}). Injecting the
  * proxy into itself ensures the @Transactional boundary is honoured.
+ *
+ * <h2>SessionActivatedEvent</h2>
+ * After {@code persistSession()} commits, {@code login()} publishes a
+ * {@link SessionActivatedEvent}. The infrastructure layer ({@code KiteWebSocketAdapter})
+ * listens for this event and connects the tick data feed. This decouples the use case
+ * from the WebSocket infrastructure — the use case only knows about the event interface,
+ * not about any specific listener.
  */
 @Service
 public class BrokerLoginUseCase {
@@ -49,6 +61,7 @@ public class BrokerLoginUseCase {
     private final BrokerClient           brokerClient;
     private final BrokerSessionRepository sessionRepository;
     private final AuditEventRepository   auditEventRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // Self-reference to the Spring proxy — enables @Transactional on persistSession()
     private BrokerLoginUseCase self;
@@ -56,10 +69,12 @@ public class BrokerLoginUseCase {
     public BrokerLoginUseCase(
             BrokerClient brokerClient,
             BrokerSessionRepository sessionRepository,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            ApplicationEventPublisher eventPublisher) {
         this.brokerClient        = Objects.requireNonNull(brokerClient);
         this.sessionRepository   = Objects.requireNonNull(sessionRepository);
         this.auditEventRepository = Objects.requireNonNull(auditEventRepository);
+        this.eventPublisher      = Objects.requireNonNull(eventPublisher);
     }
 
     /**
@@ -75,7 +90,9 @@ public class BrokerLoginUseCase {
      * Execute the broker login flow.
      *
      * <p>This method is intentionally NOT {@code @Transactional}.
-     * The broker call happens first. Only after it completes does the DB work begin.</p>
+     * The broker call happens first. Only after it completes does the DB work begin.
+     * After the DB transaction commits, a {@link SessionActivatedEvent} is published
+     * so the WebSocket infrastructure can connect the tick feed.</p>
      *
      * @param request  the login request containing apiKey and requestToken
      * @return the created session response
@@ -88,7 +105,17 @@ public class BrokerLoginUseCase {
             brokerClient.generateSession(request.apiKey(), request.requestToken());
 
         // Step 2 — persist session (isolated @Transactional via self proxy)
-        return self.persistSession(request.apiKey(), credentials);
+        BrokerSessionResponse response = self.persistSession(request.apiKey(), credentials);
+
+        // Step 3 — fire event AFTER the transaction commits so the WS adapter
+        // can safely read the persisted session if needed.
+        eventPublisher.publishEvent(new SessionActivatedEvent(
+            credentials.accessToken(),
+            credentials.userId(),
+            Instant.now()
+        ));
+
+        return response;
     }
 
     /**
