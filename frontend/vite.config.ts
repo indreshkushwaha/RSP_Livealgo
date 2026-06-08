@@ -6,6 +6,11 @@ import path from 'path'
 export default defineConfig({
   plugins: [react()],
 
+  // sockjs-client references Node's `global`, which browsers don't have
+  define: {
+    global: 'globalThis',
+  },
+
   resolve: {
     alias: {
       // Allows imports like: import { Button } from '@/components/common/Button'
@@ -15,17 +20,13 @@ export default defineConfig({
 
   server: {
     port: 5173,
-    // Proxy API calls to backend during development — avoids CORS issues
+    // Single proxy for REST + SockJS/STOMP (HTTP handshake + WS upgrade)
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true,
         secure: false,
-      },
-      '/ws': {
-        target: 'ws://localhost:8080',
         ws: true,
-        changeOrigin: true,
       },
     },
   },

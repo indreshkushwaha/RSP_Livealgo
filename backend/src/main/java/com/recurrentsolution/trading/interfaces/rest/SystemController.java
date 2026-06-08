@@ -1,6 +1,8 @@
 package com.recurrentsolution.trading.interfaces.rest;
 
+import com.recurrentsolution.trading.application.usecase.GetServerIpUseCase;
 import com.recurrentsolution.trading.application.usecase.HealthService;
+import com.recurrentsolution.trading.application.dto.ServerIpResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,9 +37,11 @@ import java.util.Map;
 public class SystemController {
 
     private final HealthService healthService;
+    private final GetServerIpUseCase getServerIpUseCase;
 
-    public SystemController(HealthService healthService) {
+    public SystemController(HealthService healthService, GetServerIpUseCase getServerIpUseCase) {
         this.healthService = healthService;
+        this.getServerIpUseCase = getServerIpUseCase;
     }
 
     /**
@@ -80,5 +84,13 @@ public class SystemController {
         };
 
         return ResponseEntity.status(httpStatus).body(report);
+    }
+
+    /**
+     * Public outbound IP of this server (for Zerodha Kite app IP whitelisting).
+     */
+    @GetMapping("/server-ip")
+    public ServerIpResponse serverIp() {
+        return getServerIpUseCase.execute();
     }
 }

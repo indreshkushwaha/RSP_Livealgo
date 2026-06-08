@@ -1,40 +1,21 @@
 /**
  * WebSocket store — manages STOMP connection and live snapshot data.
- *
- * Why Zustand instead of React context?
- *   - Context re-renders ALL consumers on every update.
- *   - Snapshots arrive every 500ms. Context would re-render every component
- *     subscribed to the dashboard context 120 times per minute.
- *   - Zustand uses selector subscriptions — a component reading only
- *     `totalPnl` re-renders only when `totalPnl` changes, not on every
- *     snapshot tick.
- *
- * Connection lifecycle:
- *   connect()   → opens SockJS + STOMP connection
- *   disconnect() → closes cleanly
- *   Status: 'disconnected' | 'connecting' | 'connected' | 'error'
- *
- * Phase 20 (WebSocket Dashboard) will fill in the real STOMP subscription logic.
- * This skeleton ensures the store shape is established so components can
- * subscribe to it now and get live data later without interface changes.
  */
 
 import { create } from 'zustand'
+import { Client, type IMessage } from '@stomp/stompjs'
+import SockJS from 'sockjs-client'
+import env from '@/config/env'
 import type { DashboardSnapshot, RunSnapshot } from '@/types'
 
 export type WsConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
 interface WsState {
-  // Connection state
   status: WsConnectionStatus
   lastError: string | null
   connectedAt: string | null
-
-  // Live snapshot data (updated every ~500ms when connected)
   dashboardSnapshot: DashboardSnapshot | null
-  runSnapshots: Map<string, RunSnapshot>  // keyed by runId
-
-  // Actions
+  runSnapshots: Map<string, RunSnapshot>
   connect: () => void
   disconnect: () => void
   setStatus: (status: WsConnectionStatus, error?: string) => void
@@ -42,8 +23,13 @@ interface WsState {
   setRunSnapshot: (runId: string, snapshot: RunSnapshot) => void
 }
 
-export const useWsStore = create<WsState>((set) => ({
-  // Initial state
+let stompClient: Client | null = null
+
+function parseDashboardSnapshot(body: string): DashboardSnapshot {
+  return JSON.parse(body) as DashboardSnapshot
+}
+
+export const useWsStore = create<WsState>((set, get) => ({
   status: 'disconnected',
   lastError: null,
   connectedAt: null,
@@ -51,21 +37,76 @@ export const useWsStore = create<WsState>((set) => ({
   runSnapshots: new Map(),
 
   connect: () => {
-    // Phase 20: initialise Client from '@stomp/stompjs' here
+    const currentStatus = get().status
+    if (currentStatus === 'connected' || currentStatus === 'connecting') {
+      return
+    }
+
+    if (stompClient?.active) {
+      stompClient.deactivate()
+    }
+
     set({ status: 'connecting', lastError: null })
-    // Placeholder — real connection logic in Phase 20
+
+    const client = new Client({
+      webSocketFactory: () => new SockJS(env.wsUrl),
+      reconnectDelay: 3000,
+      heartbeatIncoming: 10000,
+      heartbeatOutgoing: 10000,
+      onConnect: () => {
+        set({
+          status: 'connected',
+          lastError: null,
+          connectedAt: new Date().toISOString(),
+        })
+
+        client.subscribe('/topic/dashboard', (message: IMessage) => {
+          try {
+            const snapshot = parseDashboardSnapshot(message.body)
+            set({ dashboardSnapshot: snapshot })
+          } catch {
+            set({ status: 'error', lastError: 'Failed to parse dashboard snapshot' })
+          }
+        })
+      },
+      onStompError: (frame) => {
+        set({
+          status: 'error',
+          lastError: frame.headers['message'] ?? 'STOMP error',
+        })
+      },
+      onWebSocketClose: () => {
+        if (get().status !== 'disconnected') {
+          set({ status: 'connecting' })
+        }
+      },
+      onWebSocketError: () => {
+        set({ status: 'error', lastError: 'WebSocket connection failed' })
+      },
+    })
+
+    stompClient = client
+    client.activate()
   },
 
   disconnect: () => {
-    // Phase 20: client.deactivate() here
-    set({ status: 'disconnected', connectedAt: null })
+    if (stompClient) {
+      stompClient.deactivate()
+      stompClient = null
+    }
+    set({
+      status: 'disconnected',
+      connectedAt: null,
+      dashboardSnapshot: null,
+      runSnapshots: new Map(),
+    })
   },
 
   setStatus: (status, error) =>
     set({
       status,
       lastError: error ?? null,
-      connectedAt: status === 'connected' ? new Date().toISOString() : undefined,
+      connectedAt: status === 'connected' ? new Date().toISOString() : null,
     }),
 
   setDashboardSnapshot: (snapshot) =>
@@ -79,14 +120,12 @@ export const useWsStore = create<WsState>((set) => ({
     }),
 }))
 
-// ── Selector hooks (prevent unnecessary re-renders) ──────────────────────
-
-/** Connection status only — re-renders only on status changes. */
 export const useWsStatus = () => useWsStore((s) => s.status)
 
-/** Dashboard snapshot — re-renders every ~500ms when connected. */
 export const useDashboardSnapshot = () => useWsStore((s) => s.dashboardSnapshot)
 
-/** Single run snapshot — re-renders only when that run's data changes. */
+export const useIndexQuotes = () =>
+  useWsStore((s) => s.dashboardSnapshot?.indices ?? [])
+
 export const useRunSnapshot = (runId: string) =>
   useWsStore((s) => s.runSnapshots.get(runId) ?? null)

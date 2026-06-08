@@ -4,7 +4,7 @@
 
 import apiClient from './apiClient'
 import { getUserId } from '@/store/authStore'
-import type { BrokerSessionStatus } from '@/types'
+import type { BrokerCredentials, BrokerSessionStatus } from '@/types'
 
 export interface SaveCredentialsPayload {
   apiKey: string
@@ -36,6 +36,18 @@ export async function connectBroker(): Promise<BrokerLoginUrlResponse> {
 export async function getBrokerSessionStatus(): Promise<BrokerSessionStatus> {
   const { data } = await apiClient.get<BrokerSessionStatus>('/v1/broker/session')
   return data
+}
+
+/** Load saved Kite API credentials for the settings form. Returns null if none saved. */
+export async function getBrokerCredentials(): Promise<BrokerCredentials | null> {
+  try {
+    const { data } = await apiClient.get<BrokerCredentials>('/v1/broker/credentials')
+    return data
+  } catch (err: unknown) {
+    const status = (err as { response?: { status?: number } })?.response?.status
+    if (status === 404) return null
+    throw err
+  }
 }
 
 /** Complete OAuth after Zerodha redirect — exchange request_token for a session. */

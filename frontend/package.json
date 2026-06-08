@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@stomp/stompjs": "^7.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.23.1",
@@ -27,9 +28,11 @@
     "tailwind-merge": "^2.3.0",
     "lucide-react": "^0.390.0",
     "recharts": "^2.12.7",
+    "sockjs-client": "^1.6.1",
     "date-fns": "^3.6.0"
   },
   "devDependencies": {
+    "@types/sockjs-client": "^1.5.4",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@typescript-eslint/eslint-plugin": "^7.13.0",

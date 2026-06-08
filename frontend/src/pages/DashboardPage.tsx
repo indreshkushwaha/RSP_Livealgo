@@ -4,6 +4,7 @@ import { PnlDisplay } from '@/components/common/PnlDisplay'
 import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { RunStatusBadge } from '@/components/common/Badge'
+import IndexTickerBar from '@/components/dashboard/IndexTickerBar'
 import { useDashboardSnapshot, useWsStatus } from '@/store/wsStore'
 import { useRuns } from '@/hooks/useRuns'
 import { formatDateTime } from '@/utils/format'
@@ -40,6 +41,9 @@ export default function DashboardPage() {
         </div>
         <WsStatusPill status={wsStatus} />
       </div>
+
+      {/* ── Live index ticker ────────────────────────────────────── */}
+      <IndexTickerBar />
 
       {/* ── Summary cards ────────────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

@@ -1,9 +1,11 @@
 package com.recurrentsolution.trading.interfaces.rest;
 
+import com.recurrentsolution.trading.application.dto.BrokerCredentialResponse;
 import com.recurrentsolution.trading.application.dto.BrokerLoginUrlResponse;
 import com.recurrentsolution.trading.application.dto.BrokerSessionStatusResponse;
 import com.recurrentsolution.trading.application.dto.SaveCredentialRequest;
 import com.recurrentsolution.trading.application.usecase.GenerateBrokerLoginUrlUseCase;
+import com.recurrentsolution.trading.application.usecase.GetBrokerCredentialUseCase;
 import com.recurrentsolution.trading.application.usecase.GetBrokerSessionStatusUseCase;
 import com.recurrentsolution.trading.application.usecase.HandleZerodhaCallbackUseCase;
 import com.recurrentsolution.trading.application.usecase.SaveBrokerCredentialUseCase;
@@ -32,16 +34,19 @@ public class BrokerController {
     private final GenerateBrokerLoginUrlUseCase generateBrokerLoginUrlUseCase;
     private final HandleZerodhaCallbackUseCase handleZerodhaCallbackUseCase;
     private final GetBrokerSessionStatusUseCase getBrokerSessionStatusUseCase;
+    private final GetBrokerCredentialUseCase getBrokerCredentialUseCase;
 
     public BrokerController(
             SaveBrokerCredentialUseCase saveBrokerCredentialUseCase,
             GenerateBrokerLoginUrlUseCase generateBrokerLoginUrlUseCase,
             HandleZerodhaCallbackUseCase handleZerodhaCallbackUseCase,
-            GetBrokerSessionStatusUseCase getBrokerSessionStatusUseCase) {
+            GetBrokerSessionStatusUseCase getBrokerSessionStatusUseCase,
+            GetBrokerCredentialUseCase getBrokerCredentialUseCase) {
         this.saveBrokerCredentialUseCase = saveBrokerCredentialUseCase;
         this.generateBrokerLoginUrlUseCase = generateBrokerLoginUrlUseCase;
         this.handleZerodhaCallbackUseCase = handleZerodhaCallbackUseCase;
         this.getBrokerSessionStatusUseCase = getBrokerSessionStatusUseCase;
+        this.getBrokerCredentialUseCase = getBrokerCredentialUseCase;
     }
 
     @PostMapping("/credentials")
@@ -79,5 +84,11 @@ public class BrokerController {
     @GetMapping("/session")
     public BrokerSessionStatusResponse getSession() {
         return getBrokerSessionStatusUseCase.execute(AuthenticatedUserPrincipal.requireUserId());
+    }
+
+    /** Return saved Kite API credentials for the settings form. */
+    @GetMapping("/credentials")
+    public BrokerCredentialResponse getCredentials() {
+        return getBrokerCredentialUseCase.execute(AuthenticatedUserPrincipal.requireUserId());
     }
 }

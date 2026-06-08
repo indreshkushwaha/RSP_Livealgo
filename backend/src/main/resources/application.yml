@@ -110,6 +110,19 @@ app:
       snapshot-interval-ms: 500
     reconciliation:
       interval-ms: 60000
+    benchmark-indices:
+      - label: NIFTY 50
+        trading-symbol: "NIFTY 50"
+        exchange: NSE
+        token: 256265
+      - label: SENSEX
+        trading-symbol: SENSEX
+        exchange: BSE
+        token: 265
+      - label: INDIA VIX
+        trading-symbol: "INDIA VIX"
+        exchange: NSE
+        token: 264969
   auth:
     jwt-secret: ${JWT_SECRET:dev-jwt-secret-change-in-production-min-32-chars}
     jwt-expiry-hours: ${JWT_EXPIRY_HOURS:24}

@@ -17,7 +17,7 @@ const env = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL ?? '/api',
 
   /** WebSocket endpoint URL. */
-  wsUrl: import.meta.env.VITE_WS_URL ?? '/ws',
+  wsUrl: import.meta.env.VITE_WS_URL ?? '/api/ws',
 
   /** Current Vite mode — 'development' | 'production' | 'test' */
   mode: import.meta.env.MODE as 'development' | 'production' | 'test',

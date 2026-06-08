@@ -3,6 +3,7 @@ package com.recurrentsolution.trading.infrastructure.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Type-safe configuration binding for the {@code app.trading.*} namespace.
@@ -10,7 +11,8 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "app.trading")
 public record ApplicationProperties(
         WebSocketProperties websocket,
-        ReconciliationProperties reconciliation
+        ReconciliationProperties reconciliation,
+        List<BenchmarkIndexProperties> benchmarkIndices
 ) {
 
     /** WebSocket broadcast configuration. */
@@ -30,4 +32,12 @@ public record ApplicationProperties(
             return Duration.ofMillis(intervalMs);
         }
     }
+
+    /** Always-on benchmark index subscription (NIFTY, SENSEX, VIX, etc.). */
+    public record BenchmarkIndexProperties(
+            String label,
+            String tradingSymbol,
+            String exchange,
+            long token
+    ) {}
 }

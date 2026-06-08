@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import TopNav from './TopNav'
 import BottomNav from './BottomNav'
+import { useWebSocketConnection } from '@/hooks/useWebSocketConnection'
 
 /**
  * Shell layout — persistent across all routes.
@@ -11,6 +12,8 @@ import BottomNav from './BottomNav'
  * This pattern is standard on mobile trading apps (like Kite, Groww).
  */
 export default function Layout() {
+  useWebSocketConnection()
+
   return (
     <div className="flex flex-col min-h-screen bg-surface-950">
       {/* Top navigation */}

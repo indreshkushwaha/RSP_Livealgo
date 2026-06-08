@@ -1,5 +1,7 @@
 package com.recurrentsolution.trading.application.port;
 
+import com.recurrentsolution.trading.domain.common.Instrument;
+
 import java.util.Set;
 
 /**
@@ -88,4 +90,14 @@ public interface KiteTickWebSocketPort {
      * Returns {@code true} if the WebSocket connection is currently established and healthy.
      */
     boolean isConnected();
+
+    /**
+     * Register an instrument so incoming ticks for its token can be converted to domain quotes.
+     */
+    void registerInstrument(Instrument instrument);
+
+    /**
+     * Remove a token from the instrument lookup map.
+     */
+    void deregisterInstrument(long token);
 }

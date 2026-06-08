@@ -22,6 +22,18 @@ export interface BrokerSessionStatus {
   expiryTime: string | null   // ISO-8601 timestamp
 }
 
+/** Saved Kite API credentials (GET /v1/broker/credentials). */
+export interface BrokerCredentials {
+  apiKey: string
+  apiSecret: string
+}
+
+/** Server IP info (GET /v1/system/server-ip) — for Kite app whitelisting. */
+export interface ServerIpInfo {
+  publicIp: string | null
+  localIps: string[]
+}
+
 // ── Auth (POST /v1/auth/signup | login) ──────────────────────────────
 export interface AuthResponse {
   accessToken: string
@@ -178,6 +190,13 @@ export interface LegSnapshot {
   status: LegStatus
 }
 
+export interface IndexQuoteSnapshot {
+  label: string
+  tradingSymbol: string
+  ltp: number | null
+  receivedAt: string | null
+}
+
 export interface DashboardSnapshot {
   totalRealisedPnl: number
   totalUnrealisedPnl: number
@@ -188,6 +207,7 @@ export interface DashboardSnapshot {
   marketDataConnected: boolean
   lastReconciliationAt: string | null
   runs: RunSnapshot[]
+  indices: IndexQuoteSnapshot[]
   generatedAt: string
 }
 

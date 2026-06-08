@@ -6,11 +6,13 @@ import { Card } from '@/components/common/Card'
 import { Spinner } from '@/components/common/Spinner'
 import {
   connectBroker,
+  getBrokerCredentials,
   getBrokerSessionStatus,
   oauthCallbackUrl,
   prepareOAuthConnect,
   saveBrokerCredentials,
 } from '@/services/brokerService'
+import { getServerIp } from '@/services/systemService'
 import { useWsStore, useWsStatus } from '@/store/wsStore'
 import { formatDateTime } from '@/utils/format'
 import type { BrokerSessionStatus } from '@/types'
@@ -55,6 +57,7 @@ export default function SettingsPage() {
 // ── Broker Session ──────────────────────────────────────────────────────────
 
 function BrokerSessionSection() {
+  const queryClient = useQueryClient()
   const [apiKey, setApiKey] = useState('')
   const [apiSecret, setApiSecret] = useState('')
   const [showSetupForm, setShowSetupForm] = useState(false)
@@ -69,12 +72,48 @@ function BrokerSessionSection() {
     staleTime: 30_000,
   })
 
+  const { data: savedCredentials } = useQuery({
+    queryKey: ['brokerCredentials'],
+    queryFn: () => getBrokerCredentials(),
+    retry: false,
+    staleTime: 60_000,
+  })
+
+  const applySavedCredentials = () => {
+    if (savedCredentials) {
+      setApiKey(savedCredentials.apiKey)
+      setApiSecret(savedCredentials.apiSecret)
+      setCredentialsSaved(true)
+    }
+  }
+
+  useEffect(() => {
+    if (savedCredentials) {
+      setApiKey(savedCredentials.apiKey)
+      setApiSecret(savedCredentials.apiSecret)
+      setCredentialsSaved(true)
+    }
+  }, [savedCredentials])
+
+  const openSetupForm = () => {
+    applySavedCredentials()
+    setShowSetupForm(true)
+    setConnectError(null)
+  }
+
+  const closeSetupForm = () => {
+    setShowSetupForm(false)
+    setConnectError(null)
+    applySavedCredentials()
+  }
+
   const saveCredentialsMutation = useMutation({
     mutationFn: () =>
       saveBrokerCredentials({ apiKey: apiKey.trim(), apiSecret: apiSecret.trim() }),
     onSuccess: () => {
       setCredentialsSaved(true)
       setConnectError(null)
+      queryClient.invalidateQueries({ queryKey: ['brokerCredentials'] })
     },
   })
 
@@ -126,7 +165,7 @@ function BrokerSessionSection() {
         ) : isError ? (
           <p className="text-sm text-red-400">Failed to check session. Is the backend running?</p>
         ) : isConnected && !isExpired ? (
-          <ActiveSessionCard session={session!} onReconnect={() => setShowSetupForm(true)} />
+          <ActiveSessionCard session={session!} onReconnect={openSetupForm} />
         ) : (
           <div className="flex items-center gap-3 py-2">
             <XCircle className="w-5 h-5 text-slate-500 flex-shrink-0" />
@@ -139,13 +178,15 @@ function BrokerSessionSection() {
               </p>
             </div>
             <button
-              onClick={() => setShowSetupForm(true)}
+              onClick={openSetupForm}
               className="ml-auto px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-medium transition-colors flex-shrink-0"
             >
               Connect
             </button>
           </div>
         )}
+
+        {!showSetupForm && <ServerIpWhitelistBlock />}
 
         {showSetupForm && (
           <div className="mt-4 pt-4 border-t border-slate-800 space-y-4">
@@ -203,7 +244,7 @@ function BrokerSessionSection() {
             {/* Step 2 — Redirect URL */}
             <div className="space-y-1.5">
               <p className="text-xs text-slate-400">
-                Step 2 · Set this redirect URL in your{' '}
+                Step 2 · Whitelist this server IP in your{' '}
                 <a
                   href="https://developers.kite.trade/"
                   target="_blank"
@@ -212,6 +253,15 @@ function BrokerSessionSection() {
                 >
                   Kite developer app
                 </a>
+                {' '}(App settings → IP whitelist)
+              </p>
+              <ServerIpWhitelistBlock compact />
+            </div>
+
+            {/* Step 3 — Redirect URL */}
+            <div className="space-y-1.5">
+              <p className="text-xs text-slate-400">
+                Step 3 · Set this redirect URL in your Kite developer app
               </p>
               <p className="text-xs text-slate-500 mt-1">
                 Must match exactly — use the same host you open this app with (e.g.{' '}
@@ -232,10 +282,10 @@ function BrokerSessionSection() {
               </div>
             </div>
 
-            {/* Step 3 — Connect */}
+            {/* Step 4 — Connect */}
             <div className="space-y-1.5">
               <p className="text-xs text-slate-400">
-                Step 3 · Open Zerodha login — you will be redirected back here automatically.
+                Step 4 · Open Zerodha login — you will be redirected back here automatically.
               </p>
               {connectError && (
                 <p className="text-xs text-red-400">{connectError}</p>
@@ -250,13 +300,7 @@ function BrokerSessionSection() {
                   {connectMutation.isPending ? 'Opening…' : 'Connect Zerodha'}
                 </button>
                 <button
-                  onClick={() => {
-                    setShowSetupForm(false)
-                    setApiKey('')
-                    setApiSecret('')
-                    setCredentialsSaved(false)
-                    setConnectError(null)
-                  }}
+                  onClick={closeSetupForm}
                   className="px-4 py-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 text-sm transition-colors"
                 >
                   Cancel
@@ -267,6 +311,85 @@ function BrokerSessionSection() {
         )}
       </div>
     </Card>
+  )
+}
+
+function ServerIpWhitelistBlock({ compact = false }: { compact?: boolean }) {
+  const [copied, setCopied] = useState(false)
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['serverIp'],
+    queryFn: getServerIp,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+
+  const displayIp = data?.publicIp ?? data?.localIps?.[0] ?? null
+
+  const handleCopy = () => {
+    if (!displayIp) return
+    navigator.clipboard.writeText(displayIp)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div className={compact ? 'space-y-1.5' : 'mt-4 pt-4 border-t border-slate-800 space-y-2'}>
+      {!compact && (
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-medium text-slate-400 uppercase tracking-wide">
+            Server IP (Kite whitelist)
+          </p>
+          <button
+            onClick={() => refetch()}
+            className="p-1 rounded text-slate-500 hover:text-slate-300 transition-colors"
+            aria-label="Refresh server IP"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      )}
+      {!compact && (
+        <p className="text-xs text-slate-500">
+          Add this IP in your Kite app settings under IP whitelist. Zerodha sees this address when
+          this server calls the Kite API.
+        </p>
+      )}
+      {isLoading ? (
+        <div className="flex items-center gap-2 py-1">
+          <Spinner />
+          <span className="text-xs text-slate-500">Detecting server IP…</span>
+        </div>
+      ) : isError || !displayIp ? (
+        <p className="text-xs text-slate-500">
+          Could not detect public IP.
+          {data?.localIps?.length
+            ? ` Local: ${data.localIps.join(', ')}`
+            : ' Check your network or try refresh.'}
+        </p>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 px-3 py-2 bg-slate-800/50 rounded-lg">
+            <code className="text-xs text-slate-200 font-mono flex-1">{displayIp}</code>
+            {data?.publicIp == null && (
+              <span className="text-[10px] text-yellow-500/80 flex-shrink-0">local</span>
+            )}
+            <button
+              onClick={handleCopy}
+              className="flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300 transition-colors flex-shrink-0"
+            >
+              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          {!compact && data?.localIps?.length ? (
+            <p className="text-[11px] text-slate-600 font-mono">
+              Local: {data.localIps.join(', ')}
+            </p>
+          ) : null}
+        </>
+      )}
+    </div>
   )
 }
 

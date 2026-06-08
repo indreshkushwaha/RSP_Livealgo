@@ -192,6 +192,31 @@ public class BrokerSession {
         return isActive && !isExpired();
     }
 
+    /**
+     * Reassign this session to a different platform user (e.g. after account migration
+     * or when OAuth was completed under a stale user id).
+     */
+    public BrokerSession reassignToUser(String newUserId) {
+        Objects.requireNonNull(newUserId, "newUserId must not be null");
+        if (newUserId.equals(this.userId)) {
+            return this;
+        }
+        return reconstitute(
+            id,
+            newUserId,
+            brokerName,
+            apiKey,
+            accessToken,
+            publicToken,
+            brokerUserId,
+            brokerUsername,
+            isActive,
+            tokenExpiry,
+            createdAt,
+            Instant.now()
+        );
+    }
+
     // ── Getters ───────────────────────────────────────────────────────────
 
     public UUID       id()             { return id;             }

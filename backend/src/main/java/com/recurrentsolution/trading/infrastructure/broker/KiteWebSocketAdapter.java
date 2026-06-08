@@ -303,6 +303,7 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
      *
      * @param instrument  the instrument to register
      */
+    @Override
     public void registerInstrument(Instrument instrument) {
         tokenInstrumentMap.put(instrument.token(), instrument);
         log.debug("KiteWebSocketAdapter: registered instrument {} (token={})",
@@ -314,6 +315,7 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
      *
      * @param token  the instrument token to remove from the lookup map
      */
+    @Override
     public void deregisterInstrument(long token) {
         Instrument removed = tokenInstrumentMap.remove(token);
         if (removed != null) {
