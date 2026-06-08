@@ -23,9 +23,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   listRuns, getRun, getRunLegs, getRunOrders,
-  getRunStateHistory, getRunAuditEvents, squareOffRun,
+  getRunStateHistory, getRunAuditEvents, squareOffRun, createRun,
   type ListRunsParams,
 } from '@/services/runService'
+import type { CreateRunRequest } from '@/types'
 
 // ── Query keys (exported so tests and mutations can reference them) ──────
 export const runQueryKeys = {
@@ -107,6 +108,19 @@ export function useRunAuditEvents(runId: string) {
 }
 
 // ── Mutations ────────────────────────────────────────────────────────────
+
+/** Create a new trading run. */
+export function useCreateRun() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (request: CreateRunRequest) => createRun(request),
+    onSuccess: (createdRun) => {
+      queryClient.setQueryData(runQueryKeys.detail(createdRun.id), createdRun)
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
+    },
+  })
+}
 
 /**
  * Manual square-off mutation.

@@ -53,6 +53,23 @@ export type ProductType = 'MIS' | 'NRML' | 'CNC'
 // ── Matches BrokerName.java + V2 CHECK ──────────────────────────────────
 export type BrokerName = 'ZERODHA'
 
+// ── Matches StrategyType.java ───────────────────────────────────────────
+export type StrategyType = 'PHASE_SPREAD'
+
+// ── Matches java.time.DayOfWeek (strategy config) ──────────────────────
+export type DayOfWeek =
+  | 'MONDAY'
+  | 'TUESDAY'
+  | 'WEDNESDAY'
+  | 'THURSDAY'
+  | 'FRIDAY'
+  | 'SATURDAY'
+  | 'SUNDAY'
+
+export const DAY_OF_WEEK_VALUES: DayOfWeek[] = [
+  'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY',
+]
+
 // ── Helper sets for runtime checks (replaces enum .values()) ────────────
 export const RUN_STATUS_VALUES: RunStatus[] = [
   'AWAITING_ENTRY', 'ACTIVE', 'SQUARING_OFF', 'COMPLETED',

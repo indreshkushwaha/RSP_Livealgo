@@ -58,8 +58,8 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         var appliedMigrations = info.applied();
 
         assertThat(appliedMigrations)
-                .as("Expected 8 migrations to be applied")
-                .hasSize(8);
+                .as("Expected 18 migrations to be applied")
+                .hasSize(18);
 
         // Verify each migration by version
         var versions = List.of(
@@ -67,7 +67,9 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
                 .map(m -> m.getVersion().getVersion())
                 .toList();
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(versions).containsExactly(
+                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
+                "12", "13", "14", "15", "16", "17", "18");
 
         // No pending migrations
         assertThat(info.pending()).isEmpty();
@@ -85,7 +87,12 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
                 "run_state",
                 "leg",
                 "broker_order",
-                "audit_event"
+                "audit_event",
+                "broker_credential",
+                "app_user",
+                "run_config",
+                "strategy_definition",
+                "user_strategy_config"
         );
 
         for (String tableName : expectedTables) {

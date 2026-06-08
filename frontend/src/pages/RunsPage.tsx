@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Activity, RefreshCw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { CreateRunModal } from '@/components/run/CreateRunModal'
 import { Card } from '@/components/common/Card'
 import { RunStatusBadge } from '@/components/common/Badge'
 import { PnlDisplay } from '@/components/common/PnlDisplay'
@@ -20,6 +22,7 @@ import type { Run } from '@/types'
 export default function RunsPage() {
   const { data, isLoading, isError, refetch, isFetching } = useRuns({ size: 50 })
   const navigate = useNavigate()
+  const [createModalOpen, setCreateModalOpen] = useState(false)
 
   return (
     <div className="space-y-4">
@@ -42,9 +45,8 @@ export default function RunsPage() {
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
           </button>
           <button
-            disabled
-            className="px-3 py-2 rounded-lg bg-brand-600 text-white text-sm font-medium opacity-40 cursor-not-allowed"
-            title="Available in Phase 19"
+            onClick={() => setCreateModalOpen(true)}
+            className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition-colors"
           >
             + New Run
           </button>
@@ -72,7 +74,15 @@ export default function RunsPage() {
           <EmptyState
             icon={<Activity className="w-5 h-5" />}
             title="No runs found"
-            description="New Run will be available once broker integration is complete."
+            description="Create your first run using the New Run button above."
+            action={
+              <button
+                onClick={() => setCreateModalOpen(true)}
+                className="text-xs text-brand-400 hover:text-brand-300"
+              >
+                + New Run
+              </button>
+            }
           />
         ) : (
           <>
@@ -144,6 +154,11 @@ export default function RunsPage() {
         )}
       </Card>
 
+      <CreateRunModal
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        onCreated={(runId) => navigate(`/runs/${runId}`)}
+      />
     </div>
   )
 }

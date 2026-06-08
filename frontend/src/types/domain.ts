@@ -13,6 +13,7 @@
 import type {
   RunStatus, LegStatus, BrokerOrderStatus,
   OptionType, TransactionSide, OrderType, ProductType,
+  StrategyType, DayOfWeek,
 } from './enums'
 
 // ── Broker session status (GET /v1/broker/session) ─────────────────────
@@ -40,6 +41,16 @@ export interface AuthResponse {
   userId: string
   email: string
   displayName: string
+}
+
+// ── Create run (POST /v1/runs) ─────────────────────────────────────────
+export interface CreateRunRequest {
+  strategyName: string
+  targetInstrument: string
+  expiryDate: string       // "YYYY-MM-DD"
+  maxLossLimit: number
+  lotSize: number
+  quantityPerLot: number
 }
 
 // ── Run ────────────────────────────────────────────────────────────────
@@ -209,6 +220,31 @@ export interface DashboardSnapshot {
   runs: RunSnapshot[]
   indices: IndexQuoteSnapshot[]
   generatedAt: string
+}
+
+// ── Strategy configuration (GET/PUT /v1/strategies/{strategyType}/config) ─
+/**
+ * PHASE_SPREAD strategy configuration — mirrors PhaseSpreadConfigResponse.java.
+ * Monetary stoplossAmount is serialised as a JSON number by Jackson.
+ */
+export interface PhaseSpreadConfig {
+  targetPremium: number
+  premiumTolerance: number
+  hedgeDistance: number
+  maxAdjustments: number
+  stoplossAmount: number
+  entryDay: DayOfWeek
+  entryTime: string       // "HH:mm" — LocalTime serialised by Jackson
+  exitDay: DayOfWeek
+  exitTime: string
+  triggers: [number, number, number, number]
+  finalTrigger: number
+}
+
+export type PhaseSpreadConfigRequest = PhaseSpreadConfig
+
+export interface StrategyConfigParams {
+  strategyType: StrategyType
 }
 
 // ── REST request/response wrappers ─────────────────────────────────────

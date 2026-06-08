@@ -14,6 +14,7 @@ import {
 } from '@/services/brokerService'
 import { getServerIp } from '@/services/systemService'
 import { useWsStore, useWsStatus } from '@/store/wsStore'
+import { StrategyDefaultsSection } from '@/components/strategy/StrategyDefaultsSection'
 import { formatDateTime } from '@/utils/format'
 import type { BrokerSessionStatus } from '@/types'
 
@@ -48,6 +49,7 @@ export default function SettingsPage() {
       )}
 
       <BrokerSessionSection />
+      <StrategyDefaultsSection />
       <WebSocketSection />
       <AboutSection />
     </div>

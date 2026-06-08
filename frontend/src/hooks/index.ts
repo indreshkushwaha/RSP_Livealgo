@@ -2,3 +2,4 @@
 export * from './useRuns'
 export * from './useAuditLogs'
 export * from './useWebSocketConnection'
+export * from './useStrategyConfig'

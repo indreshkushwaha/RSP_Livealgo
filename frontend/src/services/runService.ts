@@ -13,7 +13,9 @@
  */
 
 import apiClient from './apiClient'
-import type { Run, Leg, BrokerOrder, AuditEvent, RunState, PageResponse } from '@/types'
+import type {
+  Run, Leg, BrokerOrder, AuditEvent, RunState, PageResponse, CreateRunRequest,
+} from '@/types'
 
 // ── Query parameter types ───────────────────────────────────────────────
 export interface ListRunsParams {
@@ -62,6 +64,12 @@ export async function getRunAuditEvents(runId: string): Promise<AuditEvent[]> {
 }
 
 // ── Run mutations ───────────────────────────────────────────────────────
+
+/** Create a new run in AWAITING_ENTRY state. */
+export async function createRun(request: CreateRunRequest): Promise<Run> {
+  const { data } = await apiClient.post<Run>('/v1/runs', request)
+  return data
+}
 
 /** Trigger manual square-off for a run. */
 export async function squareOffRun(runId: string): Promise<Run> {
