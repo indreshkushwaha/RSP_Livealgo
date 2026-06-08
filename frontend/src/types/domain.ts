@@ -248,6 +248,12 @@ export interface StrategyConfigParams {
 }
 
 // ── REST request/response wrappers ─────────────────────────────────────
+export interface NearestExpiryResponse {
+  instrument: string
+  expiryDate: string    // "YYYY-MM-DD"
+  daysToExpiry: number
+}
+
 export interface ApiError {
   type: string
   title: string

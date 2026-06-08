@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -183,6 +185,51 @@ public class KiteBrokerClient implements BrokerClient {
         } catch (Exception e) {
             throw new BrokerException(
                 "Unexpected error fetching quotes: " + e.getMessage(),
+                e, false);
+        }
+    }
+
+    @Override
+    public List<InstrumentDetail> getInstruments(String exchange) {
+        KiteConnect kite = kiteWithActiveSession();
+        log.info("KiteBrokerClient.getInstruments: exchange={}", exchange);
+
+        try {
+            List<com.zerodhatech.models.Instrument> rawInstruments = kite.getInstruments(exchange);
+            List<InstrumentDetail> result = new ArrayList<>(rawInstruments.size());
+
+            for (com.zerodhatech.models.Instrument raw : rawInstruments) {
+                LocalDate expiry = null;
+                if (raw.getExpiry() != null) {
+                    expiry = raw.getExpiry().toInstant()
+                            .atZone(ZoneId.of("Asia/Kolkata"))
+                            .toLocalDate();
+                }
+
+                result.add(new InstrumentDetail(
+                        raw.getInstrument_token(),
+                        raw.getTradingsymbol(),
+                        raw.getName(),
+                        raw.getExchange(),
+                        expiry,
+                        raw.getInstrument_type()
+                ));
+            }
+
+            log.info("KiteBrokerClient.getInstruments: fetched {} instruments for exchange={}",
+                    result.size(), exchange);
+            return result;
+        } catch (KiteException e) {
+            throw new BrokerException(
+                "Kite error fetching instruments [code=" + e.code + "]: " + e.message,
+                e, false);
+        } catch (IOException e) {
+            throw new BrokerException(
+                "Network error fetching instruments for exchange=" + exchange,
+                e, true);
+        } catch (Exception e) {
+            throw new BrokerException(
+                "Unexpected error fetching instruments: " + e.getMessage(),
                 e, false);
         }
     }

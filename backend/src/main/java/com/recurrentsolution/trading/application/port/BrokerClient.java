@@ -6,6 +6,7 @@ import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -128,6 +129,36 @@ public interface BrokerClient {
             Money      lastTradedPrice,
             Money      bidPrice,
             Money      askPrice
+    ) {}
+
+    /**
+     * Fetch all tradable instruments for a given exchange.
+     * Used to resolve expiry dates and build option chains.
+     *
+     * @param exchange  the exchange segment (e.g. "BFO" for BSE F&amp;O)
+     * @return a list of instrument detail records
+     */
+    List<InstrumentDetail> getInstruments(String exchange);
+
+    // ── Nested response types (continued) ───────────────────────────────────
+
+    /**
+     * Detailed instrument record as returned by the broker's instrument master.
+     *
+     * @param instrumentToken  numeric token for tick subscription
+     * @param tradingSymbol    human-readable symbol (e.g. "SENSEX2560979000CE")
+     * @param name             descriptive name (e.g. "SENSEX")
+     * @param exchange         exchange segment (e.g. "BFO")
+     * @param expiry           contract expiry date (null for equity/index spots)
+     * @param instrumentType   type string (e.g. "CE", "PE", "FUT", "EQ")
+     */
+    record InstrumentDetail(
+            long      instrumentToken,
+            String    tradingSymbol,
+            String    name,
+            String    exchange,
+            LocalDate expiry,
+            String    instrumentType
     ) {}
 
     /**

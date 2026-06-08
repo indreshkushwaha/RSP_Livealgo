@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { Spinner } from '@/components/common/Spinner'
 import { useCreateRun } from '@/hooks/useRuns'
 import { useStrategyConfig } from '@/hooks/useStrategyConfig'
+import { useNearestSensexExpiry } from '@/hooks/useMarketData'
 import type { ApiError, CreateRunRequest } from '@/types'
 import { cn } from '@/utils/cn'
 
@@ -23,9 +24,7 @@ type FormState = {
 type FieldErrors = Partial<Record<keyof FormState, string>>
 
 function defaultExpiryDate(): string {
-  const d = new Date()
-  d.setDate(d.getDate() + 7)
-  return d.toISOString().slice(0, 10)
+  return ''
 }
 
 function validateForm(form: FormState): FieldErrors {
@@ -95,6 +94,7 @@ interface CreateRunModalProps {
 export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps) {
   const createMutation = useCreateRun()
   const { data: phaseSpreadConfig } = useStrategyConfig('PHASE_SPREAD')
+  const { data: nearestExpiry, isLoading: isExpiryLoading } = useNearestSensexExpiry(open)
 
   const [form, setForm] = useState<FormState>({
     strategyName: STRATEGIES[0].value,
@@ -116,14 +116,20 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
     setForm({
       strategyName: STRATEGIES[0].value,
       targetInstrument: STRATEGIES[0].instrument,
-      expiryDate: defaultExpiryDate(),
+      expiryDate: nearestExpiry?.expiryDate ?? defaultExpiryDate(),
       maxLossLimit: phaseSpreadConfig
         ? String(phaseSpreadConfig.stoplossAmount)
         : '10000',
       lotSize: '1',
       quantityPerLot: String(STRATEGIES[0].qtyPerLot),
     })
-  }, [open, phaseSpreadConfig])
+  }, [open, phaseSpreadConfig, nearestExpiry])
+
+  useEffect(() => {
+    if (nearestExpiry?.expiryDate) {
+      setForm((prev) => ({ ...prev, expiryDate: nearestExpiry.expiryDate }))
+    }
+  }, [nearestExpiry])
 
   const liveErrors = useMemo(
     () => (touched ? validateForm(form) : {}),
@@ -236,13 +242,20 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
                 className={cn(inputClass, fieldBorder('targetInstrument'))}
               />
             </Field>
-            <Field label="Expiry Date" {...fieldErrorProps(displayErrors, 'expiryDate')}>
-              <input
-                type="date"
-                value={form.expiryDate}
-                onChange={(e) => updateField('expiryDate', e.target.value)}
-                className={cn(inputClass, fieldBorder('expiryDate'))}
-              />
+            <Field label="Expiry Date" {...(nearestExpiry ? { hint: `${nearestExpiry.daysToExpiry} day(s) to expiry` } : {})} {...fieldErrorProps(displayErrors, 'expiryDate')}>
+              {isExpiryLoading ? (
+                <div className={cn(inputClass, 'border-slate-700 flex items-center gap-2')}>
+                  <Spinner size="sm" />
+                  <span className="text-slate-500 text-xs">Fetching expiry...</span>
+                </div>
+              ) : (
+                <input
+                  type="date"
+                  value={form.expiryDate}
+                  readOnly
+                  className={cn(inputClass, fieldBorder('expiryDate'), 'cursor-not-allowed opacity-80')}
+                />
+              )}
             </Field>
           </div>
 
