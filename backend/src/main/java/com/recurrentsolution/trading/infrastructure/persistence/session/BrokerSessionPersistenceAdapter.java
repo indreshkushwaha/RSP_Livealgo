@@ -6,6 +6,7 @@ import com.recurrentsolution.trading.domain.session.BrokerSession;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -27,16 +28,30 @@ public class BrokerSessionPersistenceAdapter implements BrokerSessionRepository 
         return sessionRepo.findByIsActiveTrue().map(this::toDomain);
     }
 
+    @Override @Transactional(readOnly = true)
+    public Optional<BrokerSession> findActiveByUserId(String userId) {
+        return sessionRepo.findByUserIdAndIsActiveTrue(userId).map(this::toDomain);
+    }
+
+    @Override @Transactional(readOnly = true)
+    public List<BrokerSession> findAllActive() {
+        return sessionRepo.findAllByIsActiveTrue().stream().map(this::toDomain).toList();
+    }
+
     @Override @Transactional
     public void deactivateAllSessions() {
         sessionRepo.deactivateAllSessions();
     }
 
-    // ── Mapping ──────────────────────────────────────────────────────────
+    @Override @Transactional
+    public void deactivateAllByUserId(String userId) {
+        sessionRepo.deactivateAllByUserId(userId);
+    }
 
     private BrokerSessionJpaEntity toEntity(BrokerSession s) {
         BrokerSessionJpaEntity e = new BrokerSessionJpaEntity();
         e.setId(s.id());
+        e.setUserId(s.userId());
         e.setBrokerName(s.brokerName().name());
         e.setApiKey(s.apiKey());
         e.setAccessToken(s.accessToken());
@@ -53,6 +68,7 @@ public class BrokerSessionPersistenceAdapter implements BrokerSessionRepository 
     private BrokerSession toDomain(BrokerSessionJpaEntity e) {
         return BrokerSession.reconstitute(
             e.getId(),
+            e.getUserId(),
             BrokerName.valueOf(e.getBrokerName()),
             e.getApiKey(), e.getAccessToken(), e.getPublicToken(),
             e.getBrokerUserId(), e.getBrokerUsername(),

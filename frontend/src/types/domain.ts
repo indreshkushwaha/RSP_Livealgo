@@ -12,20 +12,22 @@
 
 import type {
   RunStatus, LegStatus, BrokerOrderStatus,
-  OptionType, TransactionSide, OrderType, ProductType, BrokerName,
+  OptionType, TransactionSide, OrderType, ProductType,
 } from './enums'
 
-// ── BrokerSession ──────────────────────────────────────────────────────
-export interface BrokerSession {
-  id: string
-  brokerName: BrokerName
-  apiKey: string
-  brokerUserId: string | null
-  brokerUsername: string | null
-  isActive: boolean
-  tokenExpiry: string       // ISO-8601 timestamp
-  createdAt: string
-  updatedAt: string
+// ── Broker session status (GET /v1/broker/session) ─────────────────────
+export interface BrokerSessionStatus {
+  connected: boolean
+  brokerAccountId: string | null
+  expiryTime: string | null   // ISO-8601 timestamp
+}
+
+// ── Auth (POST /v1/auth/signup | login) ──────────────────────────────
+export interface AuthResponse {
+  accessToken: string
+  userId: string
+  email: string
+  displayName: string
 }
 
 // ── Run ────────────────────────────────────────────────────────────────

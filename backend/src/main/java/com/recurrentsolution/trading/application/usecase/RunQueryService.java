@@ -9,6 +9,8 @@ import com.recurrentsolution.trading.application.port.BrokerOrderRepository;
 import com.recurrentsolution.trading.application.port.LegRepository;
 import com.recurrentsolution.trading.application.port.RunRepository;
 import com.recurrentsolution.trading.shared.exception.EntityNotFoundException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -122,5 +124,27 @@ public class RunQueryService {
             .stream()
             .map(AuditEventResponse::from)
             .toList();
+    }
+
+    /**
+     * Return all audit events across all runs — paginated, latest first.
+     * Supports optional {@code severity} and free-text {@code search} filters.
+     * Used by the {@code GET /v1/audit} admin logs endpoint.
+     *
+     * @param page     0-based page index
+     * @param size     page size (capped to 200 to prevent overload)
+     * @param severity optional severity filter (DEBUG/INFO/WARN/ERROR/CRITICAL); null = all
+     * @param search   optional free-text; matched against message, eventType, source; null = all
+     */
+    public Page<AuditEventResponse> findAllAuditEvents(int page, int size, String severity, String search) {
+        int cappedSize = Math.min(size, 200);
+        String sev = (severity == null || severity.isBlank()) ? null : severity.toUpperCase();
+        String q   = (search   == null || search.isBlank())   ? null : search.trim();
+        // No Sort in PageRequest — the native SQL already orders by occurred_at DESC.
+        // Passing a Sort with a Java field name causes Hibernate to append
+        // ", e.occurredAt desc" which PostgreSQL rejects (unknown column).
+        PageRequest pageable = PageRequest.of(page, cappedSize);
+        return auditEventRepository.findAllFiltered(sev, q, pageable)
+            .map(AuditEventResponse::from);
     }
 }

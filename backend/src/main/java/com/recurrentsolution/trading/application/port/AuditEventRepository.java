@@ -1,6 +1,8 @@
 package com.recurrentsolution.trading.application.port;
 
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -42,4 +44,13 @@ public interface AuditEventRepository {
      * Used to check what the last known action was for a run.
      */
     Optional<AuditEvent> findLatestByRunIdAndEventType(UUID runId, String eventType);
+
+    /**
+     * Global paginated query across all audit events — latest first.
+     *
+     * @param severity pass {@code null} to skip severity filter
+     * @param search   pass {@code null} to skip full-text filter (matched on message/type/source)
+     * @param pageable page + sort (caller should pass DESC by occurredAt)
+     */
+    Page<AuditEvent> findAllFiltered(String severity, String search, Pageable pageable);
 }

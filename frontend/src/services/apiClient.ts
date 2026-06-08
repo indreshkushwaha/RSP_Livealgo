@@ -16,6 +16,7 @@
 import axios, { type AxiosError } from 'axios'
 import type { ApiError } from '@/types'
 import env from '@/config/env'
+import { getAccessToken, useAuthStore } from '@/store/authStore'
 
 export const apiClient = axios.create({
   baseURL: env.apiBaseUrl,
@@ -29,9 +30,10 @@ export const apiClient = axios.create({
 // ── Request interceptor ─────────────────────────────────────────────────
 apiClient.interceptors.request.use(
   (config) => {
-    // Phase 22 (Auth): add Authorization header here
-    // const token = authStore.getState().token
-    // if (token) config.headers.Authorization = `Bearer ${token}`
+    const token = getAccessToken()
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
     return config
   },
   (error) => Promise.reject(error),
@@ -41,6 +43,14 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiError>) => {
+    if (error.response?.status === 401) {
+      const publicPaths = ['/login', '/signup', '/oauth/callback']
+      if (!publicPaths.includes(window.location.pathname)) {
+        useAuthStore.getState().clearAuth()
+        window.location.href = '/login'
+      }
+    }
+
     // Network error — no response at all
     if (!error.response) {
       const networkError: ApiError = {

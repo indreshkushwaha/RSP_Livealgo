@@ -4,7 +4,6 @@ import com.recurrentsolution.trading.application.port.KiteTickWebSocketPort;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.common.Quote;
-import com.recurrentsolution.trading.infrastructure.config.ApplicationProperties;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.market.TickDispatcher;
 import com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException;
@@ -88,7 +87,6 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
 
     private static final Logger log = LoggerFactory.getLogger(KiteWebSocketAdapter.class);
 
-    private final ApplicationProperties    appProperties;
     private final TickDispatcher           tickDispatcher;
     private final QuoteCache               quoteCache;
     private final ApplicationEventPublisher eventPublisher;
@@ -114,11 +112,9 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
     private final Map<Long, Instrument> tokenInstrumentMap = new ConcurrentHashMap<>();
 
     public KiteWebSocketAdapter(
-            ApplicationProperties appProperties,
             TickDispatcher tickDispatcher,
             QuoteCache quoteCache,
             ApplicationEventPublisher eventPublisher) {
-        this.appProperties  = appProperties;
         this.tickDispatcher = tickDispatcher;
         this.quoteCache     = quoteCache;
         this.eventPublisher = eventPublisher;
@@ -137,9 +133,9 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
      */
     @EventListener
     public void onSessionActivated(SessionActivatedEvent event) {
-        log.info("KiteWebSocketAdapter: SessionActivatedEvent received for userId={} — connecting tick feed",
-                event.userId());
-        connect(event.accessToken());
+        log.info("KiteWebSocketAdapter: SessionActivatedEvent received for platformUserId={} brokerAccountId={} — connecting tick feed",
+                event.platformUserId(), event.brokerAccountId());
+        connect(event.accessToken(), event.apiKey());
     }
 
     /**
@@ -159,13 +155,12 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
     // ── KiteTickWebSocketPort ────────────────────────────────────────────────
 
     @Override
-    public void connect(String accessToken) {
+    public void connect(String accessToken, String apiKey) {
         if (connected.get()) {
             log.warn("KiteWebSocketAdapter.connect(): already connected — ignoring duplicate call");
             return;
         }
 
-        String apiKey = appProperties.broker().apiKey();
         log.info("KiteWebSocketAdapter: connecting to Kite tick feed (apiKey prefix={})",
                 safePrefix(apiKey));
 

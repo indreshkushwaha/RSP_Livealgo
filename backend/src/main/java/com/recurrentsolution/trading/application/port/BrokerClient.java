@@ -75,25 +75,6 @@ public interface BrokerClient {
      */
     List<QuoteResponse> fetchQuotes(List<Instrument> instruments);
 
-    /**
-     * Exchange a Kite OAuth request_token for a session access_token.
-     *
-     * <p>This is the second step of the Kite login flow. The frontend captures
-     * the {@code request_token} from the OAuth redirect and sends it to the backend.
-     * This method calls Kite's {@code /session/token} endpoint to generate the
-     * actual access token.</p>
-     *
-     * <p><strong>MUST NOT be called inside a database transaction.</strong>
-     * This is a network call to Kite's API. Holding a connection during this call
-     * is a connection pool anti-pattern.</p>
-     *
-     * @param apiKey       the application's Kite API key
-     * @param requestToken the one-time token from the OAuth redirect
-     * @return {@link SessionCredentials} containing the access token and user profile
-     * @throws com.recurrentsolution.trading.shared.exception.BrokerException if Kite rejects the token exchange
-     */
-    SessionCredentials generateSession(String apiKey, String requestToken);
-
     // ── Nested request / response types ──────────────────────────────────────
 
     /**
@@ -150,7 +131,7 @@ public interface BrokerClient {
     ) {}
 
     /**
-     * Credentials returned by {@link #generateSession}.
+     * Credentials returned by {@link com.recurrentsolution.trading.application.port.BrokerAuthenticationPort#exchangeRequestToken}.
      *
      * @param accessToken   the Kite access token to use for all subsequent API calls
      * @param publicToken   public token (used for quote access on some endpoints; may be null)

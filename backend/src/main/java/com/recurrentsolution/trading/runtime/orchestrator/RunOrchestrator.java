@@ -99,7 +99,7 @@ public class RunOrchestrator implements TickListener {
     private final StrategyRegistry      strategyRegistry;
 
     /** In-memory run state — the heartbeat of the orchestrator. */
-    private final RunCache runCache = new RunCache();
+    private final RunCache runCache;
 
     /**
      * Per-run executors: one single-threaded executor per run ID.
@@ -117,7 +117,8 @@ public class RunOrchestrator implements TickListener {
             BrokerClient brokerClient,
             QuoteCache quoteCache,
             TokenSubscriptionRegistry subscriptionRegistry,
-            StrategyRegistry strategyRegistry) {
+            StrategyRegistry strategyRegistry,
+            RunCache runCache) {
         this.runRepository        = runRepository;
         this.legRepository        = legRepository;
         this.orderRepository      = orderRepository;
@@ -128,6 +129,7 @@ public class RunOrchestrator implements TickListener {
         this.quoteCache           = quoteCache;
         this.subscriptionRegistry = subscriptionRegistry;
         this.strategyRegistry     = strategyRegistry;
+        this.runCache             = runCache;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────

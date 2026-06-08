@@ -55,13 +55,10 @@ public interface KiteTickWebSocketPort {
     /**
      * Establish the WebSocket connection to Kite's tick data feed.
      *
-     * <p>This is idempotent: if already connected, the implementation should log a warning
-     * and return without creating a duplicate connection. The connection is persistent —
-     * the implementation is responsible for automatic reconnection on transient failures.</p>
-     *
      * @param accessToken  the Kite access token from the active broker session
+     * @param apiKey       the user's Kite API key (required for WebSocket handshake)
      */
-    void connect(String accessToken);
+    void connect(String accessToken, String apiKey);
 
     /**
      * Gracefully close the WebSocket connection.

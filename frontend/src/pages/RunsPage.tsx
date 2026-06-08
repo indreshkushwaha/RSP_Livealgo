@@ -7,6 +7,7 @@ import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useRuns } from '@/hooks/useRuns'
 import { formatDateTime } from '@/utils/format'
+import type { Run } from '@/types'
 
 /**
  * Runs page — full list of all runs with status and P&L.
@@ -28,7 +29,7 @@ export default function RunsPage() {
         <div>
           <h1 className="text-lg sm:text-xl font-semibold text-slate-100">Runs</h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-            {data ? `${data.totalElements} total runs` : 'Loading...'}
+          {data ? `${data.totalElements} total runs` : 'Loading...'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -67,7 +68,7 @@ export default function RunsPage() {
               </button>
             }
           />
-        ) : !data?.content.length ? (
+        ) : !data?.content?.length ? (
           <EmptyState
             icon={<Activity className="w-5 h-5" />}
             title="No runs found"
@@ -77,7 +78,7 @@ export default function RunsPage() {
           <>
             {/* Mobile/tablet: card list */}
             <div className="divide-y divide-slate-800 md:hidden">
-              {data.content.map((run) => (
+              {(data?.content ?? []).map((run: Run) => (
                 <button
                   key={run.id}
                   onClick={() => navigate(`/runs/${run.id}`)}
@@ -121,7 +122,7 @@ export default function RunsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {data.content.map((run) => (
+                  {(data?.content ?? []).map((run: Run) => (
                     <tr
                       key={run.id}
                       onClick={() => navigate(`/runs/${run.id}`)}

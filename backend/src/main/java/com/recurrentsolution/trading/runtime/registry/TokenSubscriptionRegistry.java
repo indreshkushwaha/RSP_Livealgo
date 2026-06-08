@@ -4,6 +4,7 @@ import com.recurrentsolution.trading.application.port.KiteTickWebSocketPort;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
@@ -59,7 +60,7 @@ public class TokenSubscriptionRegistry {
 
     private final KiteTickWebSocketPort webSocketPort;
 
-    public TokenSubscriptionRegistry(KiteTickWebSocketPort webSocketPort) {
+    public TokenSubscriptionRegistry(@Lazy KiteTickWebSocketPort webSocketPort) {
         this.webSocketPort = webSocketPort;
     }
 

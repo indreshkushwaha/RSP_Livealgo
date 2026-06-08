@@ -8,6 +8,7 @@ import { useDashboardSnapshot, useWsStatus } from '@/store/wsStore'
 import { useRuns } from '@/hooks/useRuns'
 import { formatDateTime } from '@/utils/format'
 import { useNavigate } from 'react-router-dom'
+import type { Run } from '@/types'
 
 /**
  * Dashboard page — live trading overview.
@@ -82,7 +83,7 @@ export default function DashboardPage() {
               title="Failed to load runs"
               description="Check that the backend is running."
             />
-          ) : !runsPage?.content.length ? (
+          ) : !(runsPage?.content?.length) ? (
             <EmptyState
               icon={<Activity className="w-5 h-5" />}
               title="No runs yet"
@@ -90,7 +91,7 @@ export default function DashboardPage() {
             />
           ) : (
             <div className="divide-y divide-slate-800">
-              {runsPage.content.map((run) => (
+              {runsPage.content.map((run: Run) => (
                 <button
                   key={run.id}
                   onClick={() => navigate(`/runs/${run.id}`)}

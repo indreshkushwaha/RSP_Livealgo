@@ -44,6 +44,8 @@ public class BrokerSession {
 
     // ── Identity ──────────────────────────────────────────────────────────
     private final UUID       id;
+    /** Platform user identifier (matches X-User-Id header). */
+    private final String     userId;
     private final BrokerName brokerName;
 
     // ── Kite OAuth credentials ────────────────────────────────────────────
@@ -66,6 +68,7 @@ public class BrokerSession {
     // ── Private constructor ───────────────────────────────────────────────
     private BrokerSession(
             UUID id,
+            String userId,
             BrokerName brokerName,
             String apiKey,
             String accessToken,
@@ -77,6 +80,7 @@ public class BrokerSession {
             Instant createdAt,
             Instant updatedAt) {
         this.id             = Objects.requireNonNull(id);
+        this.userId         = Objects.requireNonNull(userId);
         this.brokerName     = Objects.requireNonNull(brokerName);
         this.apiKey         = Objects.requireNonNull(apiKey);
         this.accessToken    = Objects.requireNonNull(accessToken);
@@ -103,6 +107,7 @@ public class BrokerSession {
      * @param tokenExpiry    when this token expires (typically 06:00 IST next day = 00:30 UTC)
      */
     public static BrokerSession create(
+            String userId,
             BrokerName brokerName,
             String apiKey,
             String accessToken,
@@ -113,6 +118,7 @@ public class BrokerSession {
         Instant now = Instant.now();
         return new BrokerSession(
             UUID.randomUUID(),
+            userId,
             brokerName,
             apiKey,
             accessToken,
@@ -131,6 +137,7 @@ public class BrokerSession {
      */
     public static BrokerSession reconstitute(
             UUID id,
+            String userId,
             BrokerName brokerName,
             String apiKey,
             String accessToken,
@@ -141,7 +148,7 @@ public class BrokerSession {
             Instant tokenExpiry,
             Instant createdAt,
             Instant updatedAt) {
-        return new BrokerSession(id, brokerName, apiKey, accessToken, publicToken,
+        return new BrokerSession(id, userId, brokerName, apiKey, accessToken, publicToken,
                 brokerUserId, brokerUsername, isActive, tokenExpiry, createdAt, updatedAt);
     }
 
@@ -188,6 +195,7 @@ public class BrokerSession {
     // ── Getters ───────────────────────────────────────────────────────────
 
     public UUID       id()             { return id;             }
+    public String     userId()         { return userId;         }
     public BrokerName brokerName()     { return brokerName;     }
     public String     apiKey()         { return apiKey;         }
     public String     accessToken()    { return accessToken;    }

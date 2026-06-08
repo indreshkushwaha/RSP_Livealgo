@@ -2,14 +2,14 @@ package com.recurrentsolution.trading.application.port;
 
 import com.recurrentsolution.trading.domain.session.BrokerSession;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
  * BrokerSessionRepository — port for persisting and querying broker login sessions.
  *
- * <p>At most ONE session is active at a time. This is enforced by both the
- * partial unique index in {@code V2__create_broker_session.sql} and the application
- * logic in the broker login use case.</p>
+ * <p>At most one active session per user per broker is enforced by a partial unique index
+ * in {@code V10__add_broker_credential.sql}.</p>
  */
 public interface BrokerSessionRepository {
 
@@ -17,15 +17,20 @@ public interface BrokerSessionRepository {
     BrokerSession save(BrokerSession brokerSession);
 
     /**
-     * Find the currently active broker session.
-     * Returns {@code Optional.empty()} if no session is active (broker not logged in).
+     * Find the currently active broker session (any user).
+     * Used by legacy single-tenant code paths until full multi-tenant routing is added.
      */
     Optional<BrokerSession> findActiveSession();
 
-    /**
-     * Mark all currently active sessions as inactive.
-     * Called on login to prevent duplicate active sessions before creating a new one.
-     * Must be called inside a transaction that is committed before {@link #save(BrokerSession)}.
-     */
+    /** Find the active session for a specific platform user. */
+    Optional<BrokerSession> findActiveByUserId(String userId);
+
+    /** All active sessions — used by startup recovery and expiry watcher. */
+    List<BrokerSession> findAllActive();
+
+    /** Mark all currently active sessions as inactive (global). */
     void deactivateAllSessions();
+
+    /** Mark all active sessions for a user as inactive before creating a new one. */
+    void deactivateAllByUserId(String userId);
 }

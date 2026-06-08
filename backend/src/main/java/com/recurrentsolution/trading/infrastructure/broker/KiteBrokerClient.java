@@ -1,21 +1,19 @@
 package com.recurrentsolution.trading.infrastructure.broker;
 
 import com.recurrentsolution.trading.application.port.BrokerClient;
-import com.recurrentsolution.trading.application.port.BrokerSessionRepository;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
-import com.recurrentsolution.trading.domain.session.BrokerSession;
-import com.recurrentsolution.trading.infrastructure.config.ApplicationProperties;
+import com.recurrentsolution.trading.runtime.event.SessionExpiredEvent;
+import com.recurrentsolution.trading.runtime.orchestrator.BrokerClientContext;
+import com.recurrentsolution.trading.runtime.orchestrator.BrokerSessionManager;
 import com.recurrentsolution.trading.shared.exception.BrokerException;
 import com.zerodhatech.kiteconnect.KiteConnect;
 import com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException;
 import com.zerodhatech.models.Depth;
-import com.zerodhatech.models.MarketDepth;
 import com.zerodhatech.models.Order;
 import com.zerodhatech.models.OrderParams;
-import com.zerodhatech.models.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -31,72 +29,25 @@ import java.util.Map;
 /**
  * KiteBrokerClient — infrastructure implementation of {@link BrokerClient}.
  *
- * <h2>Responsibility</h2>
- * <p>Wraps Zerodha's {@link KiteConnect} REST client to implement all real-money and
- * data operations defined by the {@link BrokerClient} port:</p>
- * <ul>
- *   <li>{@link #placeOrder} — route an order to the exchange via Kite REST API</li>
- *   <li>{@link #cancelOrder} — cancel a pending order</li>
- *   <li>{@link #fetchOrderStatus} — poll order fill status (used by reconciliation)</li>
- *   <li>{@link #fetchQuotes} — fetch current market quotes for instruments</li>
- *   <li>{@link #generateSession} — exchange OAuth request_token for access_token</li>
- * </ul>
- *
- * <h2>Thread safety — KiteConnect is NOT thread-safe</h2>
- * <p>The Kite Java SDK's {@link KiteConnect} instance holds state (access token, public token).
- * The SDK does not synchronise access. Creating a single shared instance and calling it from
- * multiple threads would result in race conditions on the token fields.</p>
- *
- * <p><strong>Solution: construct a new {@link KiteConnect} instance per call.</strong>
- * Each method call reads the active session from the {@code BrokerSessionRepository},
- * constructs a fresh {@link KiteConnect} with the current access token, makes the API call,
- * and discards the instance. This is safe because {@link KiteConnect} is a thin HTTP wrapper —
- * construction cost is negligible (no connection pool, no background threads).</p>
- *
- * <h2>Session availability</h2>
- * <p>Every method that calls the broker REST API (i.e., everything except {@link #generateSession})
- * requires an active session. If no active session exists, a {@link BrokerException} is thrown.
- * This surfaces as an HTTP 502 response to the caller, signalling that the backend cannot
- * reach the upstream broker.</p>
- *
- * <h2>Exception handling</h2>
- * <p>The Kite SDK throws three types of checked exceptions: {@link KiteException}
- * (broker application error), {@link IOException} (network error), and
- * {@code JSONException} (response parsing error). All three are caught and wrapped
- * in {@link BrokerException} with appropriate context. Network failures set
- * {@code networkFailure = true} to trigger crash-safe reconciliation.</p>
- *
- * <h2>Order variety</h2>
- * <p>Kite requires an "order variety" parameter for all order placement and cancellation
- * calls. This platform uses {@code "regular"} for all orders (as opposed to AMO,
- * CO, or BO order types which are not needed for intraday straddle strategies).</p>
- *
- * <h2>Architecture note</h2>
- * Infrastructure layer — the only class (besides {@link KiteWebSocketAdapter}) that
- * imports {@code com.zerodhatech.*}. Application and domain layers are fully isolated.
+ * <p>Obtains {@link KiteConnect} instances exclusively from {@link BrokerSessionManager}.
+ * Never reads API keys, secrets, or access tokens from environment variables.</p>
  */
 @Component
 public class KiteBrokerClient implements BrokerClient {
 
     private static final Logger log = LoggerFactory.getLogger(KiteBrokerClient.class);
 
-    /** Kite order variety used for all orders — "regular" = exchange-routed standard order. */
     private static final String ORDER_VARIETY = "regular";
 
-    private final ApplicationProperties       appProperties;
-    private final BrokerSessionRepository     sessionRepository;
-    private final ApplicationEventPublisher   eventPublisher;
+    private final BrokerSessionManager sessionManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     public KiteBrokerClient(
-            ApplicationProperties appProperties,
-            BrokerSessionRepository sessionRepository,
+            BrokerSessionManager sessionManager,
             ApplicationEventPublisher eventPublisher) {
-        this.appProperties     = appProperties;
-        this.sessionRepository = sessionRepository;
-        this.eventPublisher    = eventPublisher;
+        this.sessionManager  = sessionManager;
+        this.eventPublisher  = eventPublisher;
     }
-
-    // ── BrokerClient implementation ──────────────────────────────────────────
 
     @Override
     public String placeOrder(OrderRequest request) {
@@ -185,7 +136,6 @@ public class KiteBrokerClient implements BrokerClient {
     @Override
     public List<QuoteResponse> fetchQuotes(List<Instrument> instruments) {
         KiteConnect kite = kiteWithActiveSession();
-        // Kite's quote API requires "EXCHANGE:SYMBOL" format strings
         String[] quoteKeys = instruments.stream()
             .map(i -> i.exchange() + ":" + i.tradingSymbol())
             .toArray(String[]::new);
@@ -237,85 +187,32 @@ public class KiteBrokerClient implements BrokerClient {
         }
     }
 
-    @Override
-    public SessionCredentials generateSession(String apiKey, String requestToken) {
-        // generateSession does NOT require an existing active session —
-        // it IS the call that creates the session.
-        log.info("KiteBrokerClient.generateSession: apiKey prefix={}", safePrefix(apiKey));
-
-        String apiSecret = appProperties.broker().apiSecret();
-        KiteConnect kite = new KiteConnect(apiKey);
-
-        try {
-            User user = kite.generateSession(requestToken, apiSecret);
-
-            // Token expiry is always 06:00 IST the next morning.
-            // The SDK's User model does not return expiry — we compute it.
-            Instant expiry = computeTokenExpiry();
-
-            log.info("KiteBrokerClient.generateSession: session created for userId={}", user.userId);
-
-            return new SessionCredentials(
-                user.accessToken,
-                user.publicToken,
-                user.userId,
-                user.userName,
-                expiry
-            );
-        } catch (KiteException e) {
-            throw new BrokerException(
-                "Kite rejected session generation [code=" + e.code + "]: " + e.message,
-                e, false);
-        } catch (IOException e) {
-            throw new BrokerException(
-                "Network error during session generation",
-                e, true);
-        } catch (Exception e) {
-            throw new BrokerException(
-                "Unexpected error generating session: " + e.getMessage(),
-                e, false);
-        }
-    }
-
-    // ── Private helpers ──────────────────────────────────────────────────────
-
     /**
-     * Retrieve the active broker session and construct a thread-local {@link KiteConnect}
-     * instance configured with the session's access and public tokens.
+     * Resolve the first usable in-memory Kite client.
      *
-     * <p>A new instance is created per call because {@link KiteConnect} is not thread-safe.</p>
-     *
-     * @throws BrokerException if no active session is available
+     * <p>Until Phase 22 adds request-scoped user routing, the platform uses the sole
+     * registered client from {@link BrokerSessionManager}. {@link RunOrchestrator} does
+     * not pass userId — it relies on this single active session model.</p>
      */
     private KiteConnect kiteWithActiveSession() {
-        BrokerSession session = sessionRepository.findActiveSession()
+        BrokerClientContext ctx = sessionManager.allClients().stream()
+            .filter(BrokerClientContext::isUsable)
+            .findFirst()
             .orElseThrow(() -> new BrokerException(
-                "No active broker session — please log in via POST /v1/broker/login"));
+                "No active broker session — please connect via POST /v1/broker/connect"));
 
-        if (!session.isUsable()) {
-            throw new BrokerException(
-                "Broker session exists but is not usable (active=" + session.isActive() + ", expired=" + session.isExpired() + ")");
-        }
+        KiteConnect kite = ctx.kiteConnect();
 
-        String apiKey = appProperties.broker().apiKey();
-        KiteConnect kite = new KiteConnect(apiKey);
-        kite.setAccessToken(session.accessToken());
-        kite.setPublicToken(session.publicToken());
-
-        // Register a session-expiry hook so the SDK notifies us when Kite returns 403
         kite.setSessionExpiryHook(() -> {
-            log.warn("KiteBrokerClient: Kite session expiry hook fired (HTTP 403 received)");
+            log.warn("KiteBrokerClient: Kite session expiry hook fired for userId=[{}]", ctx.userId());
+            sessionManager.removeClient(ctx.userId());
             eventPublisher.publishEvent(
-                new com.recurrentsolution.trading.runtime.event.SessionExpiredEvent(
-                    "kite_token_expired", Instant.now()));
+                new SessionExpiredEvent("kite_token_expired", Instant.now()));
         });
 
         return kite;
     }
 
-    /**
-     * Convert a domain {@link OrderRequest} to the Kite SDK's {@link OrderParams}.
-     */
     private static OrderParams toOrderParams(OrderRequest request) {
         OrderParams params = new OrderParams();
         params.exchange        = request.instrument().exchange();
@@ -351,9 +248,6 @@ public class KiteBrokerClient implements BrokerClient {
         };
     }
 
-    /**
-     * Convert a Kite {@link Order} response to the domain {@link OrderStatusResponse}.
-     */
     private static OrderStatusResponse toOrderStatusResponse(Order order) {
         int filledQty   = parseIntSafe(order.filledQuantity);
         Money avgPrice  = parseMoneyOrZero(order.averagePrice);
@@ -364,18 +258,6 @@ public class KiteBrokerClient implements BrokerClient {
             avgPrice,
             order.statusMessage
         );
-    }
-
-    /**
-     * Kite sessions expire at 06:00 IST (00:30 UTC) the next calendar day.
-     * We compute this conservatively as "06:00 IST tomorrow" relative to now.
-     */
-    private static Instant computeTokenExpiry() {
-        java.time.ZoneId ist = java.time.ZoneId.of("Asia/Kolkata");
-        java.time.LocalDate tomorrow = java.time.LocalDate.now(ist).plusDays(1);
-        return tomorrow.atTime(6, 0)
-                       .atZone(ist)
-                       .toInstant();
     }
 
     private static Money toMoney(double value) {
@@ -392,10 +274,5 @@ public class KiteBrokerClient implements BrokerClient {
         if (s == null || s.isBlank() || "0".equals(s.strip())) return Money.ZERO;
         try { return Money.of(new BigDecimal(s.strip())); }
         catch (NumberFormatException e) { return Money.ZERO; }
-    }
-
-    private static String safePrefix(String s) {
-        if (s == null || s.length() < 4) return "***";
-        return s.substring(0, 4) + "***";
     }
 }

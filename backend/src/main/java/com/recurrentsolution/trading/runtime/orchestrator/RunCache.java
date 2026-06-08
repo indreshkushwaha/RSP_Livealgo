@@ -4,6 +4,7 @@ import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.run.Run;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,9 +37,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * fully-updated snapshot after committing to the database.</p>
  *
  * <h2>Architecture note</h2>
- * Runtime layer — no Spring annotations (constructed by {@link RunOrchestrator}).
- * Not a {@code @Component}: the orchestrator owns its lifecycle.
+ * Runtime layer — Spring-managed singleton so it can be injected into both
+ * {@link RunOrchestrator} (sole writer) and {@code HealthService} (read-only consumer).
  */
+@Component
 public class RunCache {
 
     private static final Logger log = LoggerFactory.getLogger(RunCache.class);

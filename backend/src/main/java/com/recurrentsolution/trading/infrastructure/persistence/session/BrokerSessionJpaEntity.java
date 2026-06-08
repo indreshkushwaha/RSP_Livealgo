@@ -19,6 +19,9 @@ public class BrokerSessionJpaEntity {
     @Column(name = "broker_name", nullable = false, length = 50)
     private String brokerName;
 
+    @Column(name = "user_id", nullable = false, length = 100)
+    private String userId;
+
     @Column(name = "api_key", nullable = false, length = 100)
     private String apiKey;
 

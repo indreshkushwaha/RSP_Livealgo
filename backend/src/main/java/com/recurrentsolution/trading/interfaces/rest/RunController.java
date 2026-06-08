@@ -9,17 +9,19 @@ import com.recurrentsolution.trading.application.dto.SquareOffRunRequest;
 import com.recurrentsolution.trading.application.usecase.CreateRunUseCase;
 import com.recurrentsolution.trading.application.usecase.RunQueryService;
 import com.recurrentsolution.trading.application.usecase.SquareOffRunUseCase;
+import com.recurrentsolution.trading.infrastructure.security.AuthenticatedUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -30,10 +32,8 @@ import java.util.UUID;
  * by the server configuration in {@code application.yml}).
  * Full URL example: {@code POST http://localhost:8080/api/v1/runs}
  *
- * <h2>Authentication placeholder</h2>
- * The {@code X-User-Id} header is used as a temporary identity mechanism until
- * the auth layer is added in Phase 22. It defaults to {@code "system"} so that
- * integration tests and local development work without setting the header.
+ * <h2>Authentication</h2>
+ * User identity comes from the JWT in {@code Authorization: Bearer} header.
  *
  * <h2>Layer rule: controllers are thin</h2>
  * Controllers must NOT contain business logic. Every method body is one line:
@@ -64,19 +64,30 @@ public class RunController {
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public RunResponse createRun(
-            @RequestBody CreateRunRequest request,
-            @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
-        return createRunUseCase.execute(request, userId);
+    public RunResponse createRun(@RequestBody CreateRunRequest request) {
+        return createRunUseCase.execute(request, AuthenticatedUserPrincipal.requireUserId());
     }
 
     /**
-     * List all runs, most recent first.
-     * Used by the RunsPage to populate the run list.
+     * List all runs, most recent first — wrapped in a PageResponse envelope
+     * so the frontend can use consistent pagination handling.
      */
     @GetMapping
-    public List<RunResponse> listRuns() {
-        return runQueryService.findAllRuns();
+    public Map<String, Object> listRuns(
+            @RequestParam(defaultValue = "0")  int page,
+            @RequestParam(defaultValue = "50") int size) {
+        List<RunResponse> all = runQueryService.findAllRuns();
+        int total = all.size();
+        int from  = Math.min(page * size, total);
+        int to    = Math.min(from + size, total);
+        List<RunResponse> content = all.subList(from, to);
+        return Map.of(
+            "content",       content,
+            "totalElements", total,
+            "totalPages",    size == 0 ? 1 : (int) Math.ceil((double) total / size),
+            "size",          size,
+            "number",        page
+        );
     }
 
     /**

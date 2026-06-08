@@ -2,6 +2,8 @@ package com.recurrentsolution.trading.infrastructure.persistence.audit;
 
 import com.recurrentsolution.trading.application.port.AuditEventRepository;
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +47,12 @@ public class AuditEventPersistenceAdapter implements AuditEventRepository {
     public Optional<AuditEvent> findLatestByRunIdAndEventType(UUID runId, String eventType) {
         return auditRepo.findTopByRunIdAndEventTypeOrderByOccurredAtDesc(runId, eventType)
                         .map(this::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<AuditEvent> findAllFiltered(String severity, String search, Pageable pageable) {
+        return auditRepo.findAllFiltered(severity, search, pageable).map(this::toDomain);
     }
 
     // ── Mapping ──────────────────────────────────────────────────────────
