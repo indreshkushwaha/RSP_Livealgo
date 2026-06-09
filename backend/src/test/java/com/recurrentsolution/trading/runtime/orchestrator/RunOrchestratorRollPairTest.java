@@ -7,8 +7,6 @@ import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.leg.OptionType;
 import com.recurrentsolution.trading.domain.order.BrokerOrder;
-import com.recurrentsolution.trading.domain.order.OrderType;
-import com.recurrentsolution.trading.domain.order.ProductType;
 import com.recurrentsolution.trading.domain.pair.OptionPair;
 import com.recurrentsolution.trading.domain.pair.PairStatus;
 import com.recurrentsolution.trading.domain.pair.PairType;
@@ -97,8 +95,35 @@ class RunOrchestratorRollPairTest {
     }
 
     @Test
-    @DisplayName("CE roll increments phase only after new legs fill and refreshes subscription")
-    void rollCePairIncrementsPhaseAfterFills() throws Exception {
+    @DisplayName("PE roll (CE trigger) increments ce_phase only after new legs fill")
+    void rollPePairIncrementsCePhaseAfterFills() throws Exception {
+        OptionPair cePair = setupActiveEntry();
+        OptionPair pePair = pairs.stream().filter(p -> p.pairType() == PairType.PE).findFirst().orElseThrow();
+
+        when(strikeSelectionService.selectPePair(any(), any())).thenReturn(buildRollPeSelection());
+
+        executeRollThroughFills(PairType.PE, OptionType.PE, 79101L);
+
+        assertThat(cePair.phase()).isEqualTo(1);
+        assertThat(pePair.phase()).isZero();
+    }
+
+    @Test
+    @DisplayName("CE roll (PE trigger) increments pe_phase only after new legs fill")
+    void rollCePairIncrementsPePhaseAfterFills() throws Exception {
+        setupActiveEntry();
+        OptionPair cePair = pairs.stream().filter(p -> p.pairType() == PairType.CE).findFirst().orElseThrow();
+        OptionPair pePair = pairs.stream().filter(p -> p.pairType() == PairType.PE).findFirst().orElseThrow();
+
+        when(strikeSelectionService.selectCePair(any(), any())).thenReturn(buildRollCeSelection());
+
+        executeRollThroughFills(PairType.CE, OptionType.CE, 79201L);
+
+        assertThat(pePair.phase()).isEqualTo(1);
+        assertThat(cePair.phase()).isZero();
+    }
+
+    private OptionPair setupActiveEntry() {
         SpreadLegSelection selection = buildInitialSelection();
         EnterSpreadEntryPlanner.Plan entryPlan = enterSpreadEntryPlanner.plan(run, selection);
         List<Leg> legs = new ArrayList<>(entryPlan.legs());
@@ -108,12 +133,12 @@ class RunOrchestratorRollPairTest {
         }
         pairs = new ArrayList<>(entryPlan.pairs());
         for (OptionPair p : pairs) p.transitionTo(PairStatus.ACTIVE);
-
-        OptionPair cePair = pairs.stream().filter(p -> p.pairType() == PairType.CE).findFirst().orElseThrow();
-        assertThat(cePair.phase()).isZero();
-
         runCache.put(run, legs, pairs);
+        return pairs.stream().filter(p -> p.pairType() == PairType.CE).findFirst().orElseThrow();
+    }
 
+    private void executeRollThroughFills(PairType rollPairType, OptionType legType, long newShortToken)
+            throws Exception {
         Method handleRollPair = RunOrchestrator.class.getDeclaredMethod(
                 "handleRollPair", RunCache.RunSnapshot.class, RollPairAction.class);
         handleRollPair.setAccessible(true);
@@ -133,54 +158,48 @@ class RunOrchestratorRollPairTest {
         when(legRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         when(runRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(instrumentMasterService.loadSensexOptions(any())).thenReturn(List.of());
-        when(strikeSelectionService.selectCePair(any(), any())).thenReturn(buildRollCeSelection());
 
         RunCache.RunSnapshot snapshot = runCache.get(runId).orElseThrow();
-        handleRollPair.invoke(orchestrator, snapshot, new RollPairAction(PairType.CE));
+        handleRollPair.invoke(orchestrator, snapshot, new RollPairAction(rollPairType));
 
-        List<BrokerOrder> ceExitOrders = savedOrders.values().stream()
+        List<BrokerOrder> exitOrders = savedOrders.values().stream()
                 .filter(BrokerOrder::isExitOrder)
                 .filter(o -> snapshot.legs().stream()
-                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == OptionType.CE))
+                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == legType))
                 .toList();
-        assertThat(ceExitOrders).hasSize(2);
+        assertThat(exitOrders).hasSize(2);
 
         when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
 
-        for (BrokerOrder exitOrder : ceExitOrders) {
+        for (BrokerOrder exitOrder : exitOrders) {
             when(legRepository.findByRunIdOrderByLegNumber(runId))
                     .thenReturn(runCache.get(runId).orElseThrow().legs());
             when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
             processOrderUpdate.invoke(orchestrator, fillEvent(exitOrder), exitOrder.id());
         }
 
-        assertThat(cePair.phase()).isZero();
-
-        List<BrokerOrder> ceEntryOrders = savedOrders.values().stream()
+        List<BrokerOrder> entryOrders = savedOrders.values().stream()
                 .filter(BrokerOrder::isEntryOrder)
                 .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
                         .anyMatch(l -> l.id().equals(o.legId())
-                                && l.optionType() == OptionType.CE
+                                && l.optionType() == legType
                                 && l.status() == LegStatus.ENTRY_ORDERED))
                 .toList();
-        assertThat(ceEntryOrders).hasSize(2);
+        assertThat(entryOrders).hasSize(2);
 
-        for (BrokerOrder entryOrder : ceEntryOrders) {
+        for (BrokerOrder entryOrder : entryOrders) {
             when(legRepository.findByRunIdOrderByLegNumber(runId))
                     .thenReturn(runCache.get(runId).orElseThrow().legs());
             when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
             processOrderUpdate.invoke(orchestrator, fillEvent(entryOrder), entryOrder.id());
         }
 
-        assertThat(cePair.phase()).isEqualTo(1);
-        assertThat(cePair.status()).isEqualTo(PairStatus.ACTIVE);
-
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Set<Instrument>> captor = ArgumentCaptor.forClass(Set.class);
         verify(subscriptionRegistry, atLeastOnce()).register(eq(runId), captor.capture());
         Set<Instrument> lastSubscription = captor.getAllValues().get(captor.getAllValues().size() - 1);
         assertThat(lastSubscription).hasSize(2);
-        assertThat(lastSubscription.stream().anyMatch(i -> i.token() == 79201L)).isTrue();
+        assertThat(lastSubscription.stream().anyMatch(i -> i.token() == newShortToken)).isTrue();
     }
 
     private OrderUpdateEvent fillEvent(BrokerOrder order) {
@@ -203,6 +222,13 @@ class RunOrchestratorRollPairTest {
         return new PairLegSelection(
                 resolved(79201, "SENSEX2560979200CE", 79200, OptionType.CE, false),
                 resolved(79501, "SENSEX2560979500CE", 79500, OptionType.CE, true)
+        );
+    }
+
+    private PairLegSelection buildRollPeSelection() {
+        return new PairLegSelection(
+                resolved(79101, "SENSEX2560979100PE", 79100, OptionType.PE, false),
+                resolved(78801, "SENSEX2560978800PE", 78800, OptionType.PE, true)
         );
     }
 

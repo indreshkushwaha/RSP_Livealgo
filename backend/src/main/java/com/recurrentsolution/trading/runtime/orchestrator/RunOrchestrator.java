@@ -893,13 +893,14 @@ public class RunOrchestrator implements TickListener {
     }
 
     private void completeRoll(Run run, List<OptionPair> pairs, PendingRoll roll) {
-        OptionPair pair = pairs.stream().filter(p -> p.id().equals(roll.pairId())).findFirst().orElse(null);
-        if (pair != null) {
-            pair.incrementPhase();
-            if (pair.status() != PairStatus.ACTIVE) {
-                pair.transitionTo(PairStatus.ACTIVE);
-            }
-            optionPairRepository.save(pair);
+        PairType phaseOwner = phaseOwnerForRoll(roll.pairType());
+        OptionPair phasePair = pairs.stream()
+                .filter(p -> p.pairType() == phaseOwner)
+                .findFirst()
+                .orElse(null);
+        if (phasePair != null) {
+            phasePair.incrementPhase();
+            optionPairRepository.save(phasePair);
         }
         pendingRolls.remove(run.id());
 
@@ -907,8 +908,14 @@ public class RunOrchestrator implements TickListener {
         pairs = optionPairRepository.findByRunId(run.id());
         refreshShortSubscriptions(run.id(), legs, pairs);
         runCache.put(run, legs, pairs);
-        log.info("RunOrchestrator: roll complete runId={} pair={} newPhase={}",
-                run.id(), roll.pairType(), pair != null ? pair.phase() : -1);
+        log.info("RunOrchestrator: roll complete runId={} rolled={} phaseOwner={} newPhase={}",
+                run.id(), roll.pairType(), phaseOwner,
+                phasePair != null ? phasePair.phase() : -1);
+    }
+
+    /** Cross-side rolls: PE leg roll increments CE phase; CE leg roll increments PE phase. */
+    private PairType phaseOwnerForRoll(PairType rolledPair) {
+        return rolledPair == PairType.PE ? PairType.CE : PairType.PE;
     }
 
     private void handleClosePairExitFilled(Run run, List<Leg> legs, List<OptionPair> pairs, PairType pairType) {

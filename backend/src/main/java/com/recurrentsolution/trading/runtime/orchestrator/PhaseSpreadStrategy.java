@@ -15,6 +15,10 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * PHASE_SPREAD tick evaluation with cross-side rolls:
+ * CE premium triggers roll on PE legs (ce_pair.phase++); PE premium rolls CE legs (pe_pair.phase++).
+ */
 @Component
 public class PhaseSpreadStrategy implements Strategy {
 
@@ -38,12 +42,12 @@ public class PhaseSpreadStrategy implements Strategy {
             return new SquareOffAction("Stoploss breached: " + ctx.totalPnl());
         }
 
-        StrategyAction ceAction = evaluatePair(ctx, PairType.CE, ctx.shortCeLtp(), ctx.cePair());
-        if (!(ceAction instanceof NoOpAction)) {
-            return ceAction;
+        StrategyAction cePremiumAction = evaluateCePremiumPath(ctx);
+        if (!(cePremiumAction instanceof NoOpAction)) {
+            return cePremiumAction;
         }
 
-        return evaluatePair(ctx, PairType.PE, ctx.shortPeLtp(), ctx.pePair());
+        return evaluatePePremiumPath(ctx);
     }
 
     private boolean isStoplossBreached(PhaseSpreadStrategyContext ctx) {
@@ -55,45 +59,97 @@ public class PhaseSpreadStrategy implements Strategy {
         return ctx.totalPnl().isLessThan(limit.negate());
     }
 
-    private StrategyAction evaluatePair(
-            PhaseSpreadStrategyContext ctx,
-            PairType pairType,
-            Money shortLtp,
-            OptionPair pair) {
+    /** CE short LTP: final-close CE pair; roll PE pair using ce_pair.phase for thresholds. */
+    private StrategyAction evaluateCePremiumPath(PhaseSpreadStrategyContext ctx) {
+        Money shortCeLtp = ctx.shortCeLtp();
+        if (shortCeLtp == null || !shortCeLtp.isPositive()) {
+            return NoOpAction.INSTANCE;
+        }
 
-        if (pair == null || pair.status() == PairStatus.FINAL_CLOSED || pair.status() == PairStatus.CLOSED) {
-            return NoOpAction.INSTANCE;
-        }
-        if (pair.status() != PairStatus.ACTIVE) {
-            return NoOpAction.INSTANCE;
-        }
-        if (ctx.isRollInProgress(pairType)) {
-            return NoOpAction.INSTANCE;
-        }
-        if (shortLtp == null || !shortLtp.isPositive()) {
+        OptionPair cePair = ctx.cePair();
+        OptionPair pePair = ctx.pePair();
+        if (cePair == null) {
             return NoOpAction.INSTANCE;
         }
 
         PhaseSpreadConfig config = ctx.config();
         int maxAdj = config.maxAdjustments();
-        int phase = pair.phase();
-        List<Integer> triggers = config.triggers();
+        int cePhase = cePair.phase();
         int finalTrigger = config.finalTrigger();
 
-        if (phase >= maxAdj - 1) {
-            if (shortLtp.amount().compareTo(BigDecimal.valueOf(finalTrigger)) >= 0) {
-                return new ClosePairAction(pairType, "Final trigger reached at premium " + shortLtp);
+        if (cePair.status() == PairStatus.ACTIVE && cePhase >= maxAdj - 1) {
+            if (shortCeLtp.amount().compareTo(BigDecimal.valueOf(finalTrigger)) >= 0) {
+                return new ClosePairAction(PairType.CE, "Final trigger reached at premium " + shortCeLtp);
             }
             return NoOpAction.INSTANCE;
         }
 
-        if (phase >= triggers.size()) {
+        if (pePair == null || pePair.status() != PairStatus.ACTIVE) {
+            return NoOpAction.INSTANCE;
+        }
+        if (ctx.isRollInProgress(PairType.PE)) {
+            return NoOpAction.INSTANCE;
+        }
+        if (cePhase >= maxAdj - 1) {
             return NoOpAction.INSTANCE;
         }
 
-        int threshold = triggers.get(phase);
-        if (shortLtp.amount().compareTo(BigDecimal.valueOf(threshold)) >= 0) {
-            return new RollPairAction(pairType);
+        List<Integer> triggers = config.triggers();
+        if (cePhase >= triggers.size()) {
+            return NoOpAction.INSTANCE;
+        }
+
+        int threshold = triggers.get(cePhase);
+        if (shortCeLtp.amount().compareTo(BigDecimal.valueOf(threshold)) >= 0) {
+            return new RollPairAction(PairType.PE);
+        }
+
+        return NoOpAction.INSTANCE;
+    }
+
+    /** PE short LTP: final-close PE pair; roll CE pair using pe_pair.phase for thresholds. */
+    private StrategyAction evaluatePePremiumPath(PhaseSpreadStrategyContext ctx) {
+        Money shortPeLtp = ctx.shortPeLtp();
+        if (shortPeLtp == null || !shortPeLtp.isPositive()) {
+            return NoOpAction.INSTANCE;
+        }
+
+        OptionPair pePair = ctx.pePair();
+        OptionPair cePair = ctx.cePair();
+        if (pePair == null) {
+            return NoOpAction.INSTANCE;
+        }
+
+        PhaseSpreadConfig config = ctx.config();
+        int maxAdj = config.maxAdjustments();
+        int pePhase = pePair.phase();
+        int finalTrigger = config.finalTrigger();
+
+        if (pePair.status() == PairStatus.ACTIVE && pePhase >= maxAdj - 1) {
+            if (shortPeLtp.amount().compareTo(BigDecimal.valueOf(finalTrigger)) >= 0) {
+                return new ClosePairAction(PairType.PE, "Final trigger reached at premium " + shortPeLtp);
+            }
+            return NoOpAction.INSTANCE;
+        }
+
+        if (cePair == null || cePair.status() != PairStatus.ACTIVE) {
+            return NoOpAction.INSTANCE;
+        }
+        if (ctx.isRollInProgress(PairType.CE)) {
+            return NoOpAction.INSTANCE;
+        }
+        if (pePhase >= maxAdj - 1) {
+            return NoOpAction.INSTANCE;
+        }
+
+        List<Integer> triggers = config.triggers();
+        if (pePhase >= triggers.size()) {
+            return NoOpAction.INSTANCE;
+        }
+
+        int threshold = triggers.get(pePhase);
+        if (shortPeLtp.amount().compareTo(BigDecimal.valueOf(threshold)) >= 0) {
+            return new RollPairAction(PairType.CE);
         }
 
         return NoOpAction.INSTANCE;
