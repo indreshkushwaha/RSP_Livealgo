@@ -43,6 +43,12 @@ public class LegJpaEntity {
     @Column(name = "expiry_date", nullable = false)
     private LocalDate expiryDate;
 
+    @Column(name = "pair_id")
+    private UUID pairId;
+
+    @Column(name = "pair_role", length = 10)
+    private String pairRole;
+
     @Column(name = "side", nullable = false, length = 4)
     private String side;
 

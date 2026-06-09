@@ -6,6 +6,7 @@ import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.leg.OptionType;
+import com.recurrentsolution.trading.domain.pair.PairRole;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +62,8 @@ public class LegPersistenceAdapter implements LegRepository {
         e.setOptionType(l.optionType().name());
         e.setStrikePrice(l.strikePrice());
         e.setExpiryDate(l.expiryDate());
+        e.setPairId(l.pairId());
+        e.setPairRole(l.pairRole() != null ? l.pairRole().name() : null);
         e.setSide(l.side());
         e.setQuantity(l.quantity());
         e.setStatus(l.status().name());
@@ -79,11 +82,13 @@ public class LegPersistenceAdapter implements LegRepository {
     private Leg toDomain(LegJpaEntity e) {
         Instrument instrument = Instrument.of(e.getInstrumentToken(), e.getTradingSymbol(), e.getExchange());
         Money strikePrice     = e.getStrikePrice() != null ? e.getStrikePrice() : Money.ZERO;
+        PairRole pairRole = e.getPairRole() != null ? PairRole.valueOf(e.getPairRole()) : null;
         return Leg.reconstitute(
             e.getId(), e.getRunId(), e.getLegNumber(),
             instrument,
             OptionType.valueOf(e.getOptionType()),
             e.getSide(), e.getQuantity(), strikePrice, e.getExpiryDate(),
+            e.getPairId(), pairRole,
             LegStatus.valueOf(e.getStatus()),
             e.getEntryOrderId(), e.getEntryPrice(), e.getEntryAt(),
             e.getExitOrderId(),  e.getExitPrice(),  e.getExitAt(),

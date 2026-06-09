@@ -2,6 +2,7 @@ package com.recurrentsolution.trading.domain.leg;
 
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
+import com.recurrentsolution.trading.domain.pair.PairRole;
 import com.recurrentsolution.trading.shared.exception.InvalidStateTransitionException;
 
 import java.time.Instant;
@@ -73,6 +74,10 @@ public class Leg {
     private final Money      strikePrice;
     private final LocalDate  expiryDate;  // the option contract's expiry
 
+    // ── Pair linkage (phase spread) ───────────────────────────────────────
+    private final UUID       pairId;      // nullable — set for 4-leg phase spread
+    private final PairRole   pairRole;    // nullable — SHORT or LONG within the pair
+
     // ── Mutable state ─────────────────────────────────────────────────────
     private LegStatus status;
 
@@ -104,6 +109,8 @@ public class Leg {
             int quantity,
             Money strikePrice,
             LocalDate expiryDate,
+            UUID pairId,
+            PairRole pairRole,
             LegStatus status,
             UUID entryOrderId,
             Money entryPrice,
@@ -123,6 +130,8 @@ public class Leg {
         this.quantity     = quantity;
         this.strikePrice  = Objects.requireNonNull(strikePrice);
         this.expiryDate   = Objects.requireNonNull(expiryDate);
+        this.pairId       = pairId;
+        this.pairRole     = pairRole;
         this.status       = Objects.requireNonNull(status);
         this.entryOrderId = entryOrderId;
         this.entryPrice   = entryPrice;
@@ -158,6 +167,20 @@ public class Leg {
             int quantity,
             Money strikePrice,
             LocalDate expiryDate) {
+        return create(runId, legNumber, instrument, optionType, isBuy, quantity, strikePrice, expiryDate, null, null);
+    }
+
+    public static Leg create(
+            UUID runId,
+            int legNumber,
+            Instrument instrument,
+            OptionType optionType,
+            boolean isBuy,
+            int quantity,
+            Money strikePrice,
+            LocalDate expiryDate,
+            UUID pairId,
+            PairRole pairRole) {
         if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive, got: " + quantity);
         if (legNumber <= 0) throw new IllegalArgumentException("legNumber must be positive, got: " + legNumber);
         Instant now = Instant.now();
@@ -171,6 +194,8 @@ public class Leg {
             quantity,
             strikePrice,
             Objects.requireNonNull(expiryDate),
+            pairId,
+            pairRole,
             LegStatus.PENDING,
             null, null, null, null, null, null, null,
             now, now
@@ -190,6 +215,8 @@ public class Leg {
             int quantity,
             Money strikePrice,
             LocalDate expiryDate,
+            UUID pairId,
+            PairRole pairRole,
             LegStatus status,
             UUID entryOrderId,
             Money entryPrice,
@@ -201,7 +228,7 @@ public class Leg {
             Instant createdAt,
             Instant updatedAt) {
         return new Leg(id, runId, legNumber, instrument, optionType, side, quantity, strikePrice, expiryDate,
-                status, entryOrderId, entryPrice, entryAt,
+                pairId, pairRole, status, entryOrderId, entryPrice, entryAt,
                 exitOrderId, exitPrice, exitAt, legPnl, createdAt, updatedAt);
     }
 
@@ -305,6 +332,8 @@ public class Leg {
     public int         quantity()      { return quantity;     }
     public Money       strikePrice()   { return strikePrice;  }
     public LocalDate   expiryDate()    { return expiryDate;   }
+    public UUID        pairId()        { return pairId;       }
+    public PairRole    pairRole()      { return pairRole;     }
     public LegStatus   status()        { return status;       }
     public UUID        entryOrderId()  { return entryOrderId; }
     public Money       entryPrice()    { return entryPrice;   }

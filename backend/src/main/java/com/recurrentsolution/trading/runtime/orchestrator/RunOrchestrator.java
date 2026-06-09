@@ -9,6 +9,8 @@ import com.recurrentsolution.trading.domain.common.Quote;
 import com.recurrentsolution.trading.domain.common.TransactionSide;
 import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.leg.LegStatus;
+import com.recurrentsolution.trading.domain.pair.OptionPair;
+import com.recurrentsolution.trading.domain.pair.PairRole;
 import com.recurrentsolution.trading.domain.order.BrokerOrder;
 import com.recurrentsolution.trading.domain.order.BrokerOrderStatus;
 import com.recurrentsolution.trading.domain.order.OrderType;
@@ -17,9 +19,12 @@ import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.run.RunState;
 import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.strategy.*;
+import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
 import com.recurrentsolution.trading.runtime.event.ScheduledTaskFiredEvent;
+import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
+import com.recurrentsolution.trading.runtime.market.SensexOptionInstrument;
 import com.recurrentsolution.trading.runtime.market.TickListener;
 import com.recurrentsolution.trading.runtime.registry.TokenSubscriptionRegistry;
 import jakarta.annotation.PostConstruct;
@@ -33,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.stream.Collectors;
 
 /**
  * RunOrchestrator — the Single Writer for all Run and Leg state.
@@ -90,6 +96,7 @@ public class RunOrchestrator implements TickListener {
     // ── Dependencies ─────────────────────────────────────────────────────
     private final RunRepository         runRepository;
     private final LegRepository         legRepository;
+    private final OptionPairRepository  optionPairRepository;
     private final BrokerOrderRepository orderRepository;
     private final BrokerSessionRepository sessionRepository;
     private final AuditEventRepository  auditRepository;
@@ -98,6 +105,9 @@ public class RunOrchestrator implements TickListener {
     private final QuoteCache            quoteCache;
     private final TokenSubscriptionRegistry subscriptionRegistry;
     private final StrategyRegistry      strategyRegistry;
+    private final InstrumentMasterService instrumentMasterService;
+    private final StrikeSelectionService strikeSelectionService;
+    private final EnterSpreadEntryPlanner enterSpreadEntryPlanner;
 
     /** In-memory run state — the heartbeat of the orchestrator. */
     private final RunCache runCache;
@@ -111,6 +121,7 @@ public class RunOrchestrator implements TickListener {
     public RunOrchestrator(
             RunRepository runRepository,
             LegRepository legRepository,
+            OptionPairRepository optionPairRepository,
             BrokerOrderRepository orderRepository,
             BrokerSessionRepository sessionRepository,
             AuditEventRepository auditRepository,
@@ -119,9 +130,13 @@ public class RunOrchestrator implements TickListener {
             QuoteCache quoteCache,
             TokenSubscriptionRegistry subscriptionRegistry,
             StrategyRegistry strategyRegistry,
+            InstrumentMasterService instrumentMasterService,
+            StrikeSelectionService strikeSelectionService,
+            EnterSpreadEntryPlanner enterSpreadEntryPlanner,
             RunCache runCache) {
         this.runRepository        = runRepository;
         this.legRepository        = legRepository;
+        this.optionPairRepository = optionPairRepository;
         this.orderRepository      = orderRepository;
         this.sessionRepository    = sessionRepository;
         this.auditRepository      = auditRepository;
@@ -130,6 +145,9 @@ public class RunOrchestrator implements TickListener {
         this.quoteCache           = quoteCache;
         this.subscriptionRegistry = subscriptionRegistry;
         this.strategyRegistry     = strategyRegistry;
+        this.instrumentMasterService = instrumentMasterService;
+        this.strikeSelectionService  = strikeSelectionService;
+        this.enterSpreadEntryPlanner = enterSpreadEntryPlanner;
         this.runCache             = runCache;
     }
 
@@ -240,7 +258,55 @@ public class RunOrchestrator implements TickListener {
         }
     }
 
-    // ── Entry handling ────────────────────────────────────────────────────
+    // ── Scheduled entry handling ──────────────────────────────────────────
+
+    private void handleScheduledEntry(Run run) {
+        if (run.status() != RunStatus.SCHEDULED) {
+            log.warn("RunOrchestrator: scheduled ENTRY ignored for runId={} status={}", run.id(), run.status());
+            return;
+        }
+
+        Optional<com.recurrentsolution.trading.domain.session.BrokerSession> sessionOpt =
+                sessionRepository.findActiveSession();
+        if (sessionOpt.isEmpty()) {
+            log.warn("RunOrchestrator: no active broker session — cannot enter runId={}", run.id());
+            return;
+        }
+        UUID sessionId = sessionOpt.get().id();
+
+        run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "Entry task fired");
+        run.linkBrokerSession(sessionId);
+        persistRunStateTransitions(run);
+
+        PhaseSpreadConfig config = run.configSnapshot();
+        List<SensexOptionInstrument> chain = instrumentMasterService.loadSensexOptions(run.expiryDate());
+        SpreadLegSelection selection = strikeSelectionService.selectSpread(config, chain);
+        EnterSpreadEntryPlanner.Plan plan = enterSpreadEntryPlanner.plan(run, selection);
+
+        List<Leg> legs = plan.legs();
+        List<BrokerOrder> pendingOrders = new ArrayList<>();
+        for (int i = 0; i < plan.orderSequence().size(); i++) {
+            EnterSpreadAction.LegDefinition def = plan.orderSequence().get(i);
+            Leg leg = legs.get(i);
+            BrokerOrder order = BrokerOrder.createPendingPlacement(
+                    run.id(), leg.id(), def.instrument(), OrderType.MARKET, ProductType.NRML,
+                    def.isBuy() ? TransactionSide.BUY : TransactionSide.SELL,
+                    def.quantity(), null, true, false);
+            pendingOrders.add(order);
+        }
+
+        persistRunAndLegsPairsAndOrders(run, plan.pairs(), legs, pendingOrders);
+        runCache.put(run, legs);
+        executorFor(run.id());
+
+        for (int i = 0; i < legs.size(); i++) {
+            placeEntryOrder(run, legs.get(i), pendingOrders.get(i));
+        }
+
+        log.info("RunOrchestrator: scheduled entry started runId={} legs={}", run.id(), legs.size());
+    }
+
+    // ── Tick-driven entry handling ────────────────────────────────────────
 
     private void handleEntry(RunCache.RunSnapshot snapshot, EnterSpreadAction action) {
         Run run = snapshot.run();
@@ -456,24 +522,14 @@ public class RunOrchestrator implements TickListener {
                 }
 
                 if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.ENTRY) {
-                    if (run.status() != RunStatus.SCHEDULED) {
-                        log.warn("RunOrchestrator: ENTRY task fired for runId={} but status is {}",
+                    handleScheduledEntry(run);
+                } else if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.EXIT) {
+                    if (run.status() != RunStatus.ACTIVE) {
+                        log.warn("RunOrchestrator: EXIT task fired for runId={} but status is {}, skipping",
                                 runId, run.status());
                         return;
                     }
 
-                    run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "Entry task fired");
-                    // Place entry orders (if strategy defines any; for PhaseSpread dummy/placeholder, we transition directly to ACTIVE)
-                    run.transitionTo(RunStatus.ACTIVE, "SCHEDULER", "Entry orders completed (auto-fill placeholder)");
-
-                    persistRunStateTransitions(run);
-                    persistRunOnly(run);
-
-                    List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
-                    runCache.put(run, legs);
-
-                    log.info("RunOrchestrator: runId={} transitioned to ACTIVE via Scheduled ENTRY task", runId);
-                } else if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.EXIT) {
                     RunCache.RunSnapshot snapshot = runCache.get(runId).orElse(null);
                     if (snapshot == null) {
                         List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
@@ -531,9 +587,34 @@ public class RunOrchestrator implements TickListener {
                 persistLeg(leg);
                 log.info("RunOrchestrator: leg ACTIVE runId={} legId={}", run.id(), leg.id());
 
-                // Check if all legs are now active → run confirmed ACTIVE
                 List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
                 runCache.put(run, updatedLegs);
+
+                if (run.status() == RunStatus.ENTRY_IN_PROGRESS
+                        && updatedLegs.size() >= 4
+                        && updatedLegs.stream().allMatch(l -> l.status() == LegStatus.ACTIVE)) {
+                    Money spotPrice = updatedLegs.stream()
+                            .filter(l -> l.pairRole() == PairRole.SHORT)
+                            .map(Leg::instrument)
+                            .map(quoteCache::get)
+                            .flatMap(Optional::stream)
+                            .map(Quote::lastTradedPrice)
+                            .findFirst()
+                            .orElse(avgPrice);
+                    run.recordEntry(Instant.now(), spotPrice);
+                    run.transitionTo(RunStatus.ACTIVE, "ALL_ENTRY_FILLS", "All four entry orders filled");
+                    persistRunStateTransitions(run);
+                    persistRunOnly(run);
+
+                    Set<Instrument> shortInstruments = updatedLegs.stream()
+                            .filter(l -> l.pairRole() == PairRole.SHORT)
+                            .map(Leg::instrument)
+                            .collect(Collectors.toSet());
+                    subscriptionRegistry.register(run.id(), shortInstruments);
+                    runCache.put(run, updatedLegs);
+                    log.info("RunOrchestrator: runId={} ACTIVE after all entry fills, subscribed {} short leg(s)",
+                            run.id(), shortInstruments.size());
+                }
             } else if (order.isExitOrder() && leg.status() == LegStatus.EXIT_ORDERED) {
                 leg.recordExitFilled(avgPrice, event.receivedAt());
                 run.addRealisedPnl(leg.legPnl());
@@ -587,6 +668,17 @@ public class RunOrchestrator implements TickListener {
         runRepository.save(run);
         List<RunState> states = run.drainPendingStateTransitions();
         if (!states.isEmpty()) runStateRepository.saveAll(states);
+        legRepository.saveAll(legs);
+        for (BrokerOrder o : orders) orderRepository.save(o);
+    }
+
+    @Transactional
+    public void persistRunAndLegsPairsAndOrders(
+            Run run, List<OptionPair> pairs, List<Leg> legs, List<BrokerOrder> orders) {
+        runRepository.save(run);
+        List<RunState> states = run.drainPendingStateTransitions();
+        if (!states.isEmpty()) runStateRepository.saveAll(states);
+        optionPairRepository.saveAll(pairs);
         legRepository.saveAll(legs);
         for (BrokerOrder o : orders) orderRepository.save(o);
     }
