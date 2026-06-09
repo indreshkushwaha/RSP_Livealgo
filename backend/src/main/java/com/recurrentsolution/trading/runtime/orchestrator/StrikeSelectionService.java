@@ -4,6 +4,7 @@ import com.recurrentsolution.trading.application.port.BrokerClient;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.leg.OptionType;
+import com.recurrentsolution.trading.domain.strategy.PairLegSelection;
 import com.recurrentsolution.trading.domain.strategy.SpreadLegSelection;
 import com.recurrentsolution.trading.domain.strategy.SpreadLegSelection.ResolvedLeg;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
@@ -61,6 +62,46 @@ public class StrikeSelectionService {
                 toResolvedLeg(longCeInst, true),
                 toResolvedLeg(shortPeInst, false),
                 toResolvedLeg(longPeInst, true)
+        );
+    }
+
+    public PairLegSelection selectCePair(PhaseSpreadConfig config, List<SensexOptionInstrument> chain) {
+        return selectOneSide(config, chain, OptionType.CE, true);
+    }
+
+    public PairLegSelection selectPePair(PhaseSpreadConfig config, List<SensexOptionInstrument> chain) {
+        return selectOneSide(config, chain, OptionType.PE, false);
+    }
+
+    private PairLegSelection selectOneSide(
+            PhaseSpreadConfig config,
+            List<SensexOptionInstrument> chain,
+            OptionType type,
+            boolean hedgeAdds) {
+        if (chain.isEmpty()) {
+            throw new InvalidRequestException("optionChain", "no SENSEX options available for expiry");
+        }
+
+        Map<Instrument, Money> quotes = fetchQuotes(chain);
+        int target = config.targetPremium();
+        int tolerance = config.premiumTolerance();
+        int hedgeDistance = config.hedgeDistance();
+
+        SensexOptionInstrument shortInst = selectShortStrike(chain, type, target, tolerance, quotes)
+                .orElseThrow(() -> new InvalidRequestException(
+                        "short" + type, "no " + type + " strike within premium tolerance of " + target));
+
+        BigDecimal longStrike = hedgeAdds
+                ? shortInst.strike().amount().add(BigDecimal.valueOf(hedgeDistance))
+                : shortInst.strike().amount().subtract(BigDecimal.valueOf(hedgeDistance));
+
+        SensexOptionInstrument longInst = findByStrikeAndType(chain, type, longStrike)
+                .orElseThrow(() -> new InvalidRequestException(
+                        "long" + type, "no " + type + " hedge at strike " + longStrike));
+
+        return new PairLegSelection(
+                toResolvedLeg(shortInst, false),
+                toResolvedLeg(longInst, true)
         );
     }
 

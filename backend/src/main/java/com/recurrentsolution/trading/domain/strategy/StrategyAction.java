@@ -27,6 +27,8 @@ package com.recurrentsolution.trading.domain.strategy;
  *   ├─ NoOpAction          — do nothing this tick
  *   ├─ EnterSpreadAction   — place entry orders for all legs
  *   ├─ SquareOffAction     — close all positions
+ *   ├─ RollPairAction      — roll one CE/PE pair to new strikes
+ *   ├─ ClosePairAction     — final close of one CE/PE pair
  *   └─ RecoveryAction      — enter recovery mode
  * </pre>
  *
@@ -34,5 +36,5 @@ package com.recurrentsolution.trading.domain.strategy;
  * Domain layer — ZERO Spring/JPA/broker imports.
  */
 public sealed interface StrategyAction
-        permits NoOpAction, EnterSpreadAction, SquareOffAction, RecoveryAction {
+        permits NoOpAction, EnterSpreadAction, SquareOffAction, RollPairAction, ClosePairAction, RecoveryAction {
 }

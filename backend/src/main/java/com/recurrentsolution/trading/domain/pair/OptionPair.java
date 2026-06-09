@@ -1,7 +1,12 @@
 package com.recurrentsolution.trading.domain.pair;
 
+import com.recurrentsolution.trading.shared.exception.InvalidStateTransitionException;
+
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -9,13 +14,20 @@ import java.util.UUID;
  */
 public class OptionPair {
 
+    private static final Map<PairStatus, Set<PairStatus>> VALID_TRANSITIONS = Map.of(
+            PairStatus.PENDING,       EnumSet.of(PairStatus.ACTIVE, PairStatus.CLOSED),
+            PairStatus.ACTIVE,        EnumSet.of(PairStatus.CLOSED, PairStatus.FINAL_CLOSED),
+            PairStatus.CLOSED,        EnumSet.noneOf(PairStatus.class),
+            PairStatus.FINAL_CLOSED,  EnumSet.noneOf(PairStatus.class)
+    );
+
     private final UUID id;
     private final UUID runId;
     private final PairType pairType;
     private PairStatus status;
-    private final int phase;
-    private final UUID shortLegId;
-    private final UUID longLegId;
+    private int phase;
+    private UUID shortLegId;
+    private UUID longLegId;
     private final Instant createdAt;
     private Instant updatedAt;
 
@@ -70,6 +82,27 @@ public class OptionPair {
             Instant createdAt,
             Instant updatedAt) {
         return new OptionPair(id, runId, pairType, status, phase, shortLegId, longLegId, createdAt, updatedAt);
+    }
+
+    public void transitionTo(PairStatus to) {
+        Set<PairStatus> allowed = VALID_TRANSITIONS.getOrDefault(status, EnumSet.noneOf(PairStatus.class));
+        if (!allowed.contains(to)) {
+            throw new InvalidStateTransitionException(
+                    "OptionPair " + id + ": invalid transition " + status + " → " + to);
+        }
+        this.status = to;
+        this.updatedAt = Instant.now();
+    }
+
+    public void incrementPhase() {
+        this.phase++;
+        this.updatedAt = Instant.now();
+    }
+
+    public void updateLegRefs(UUID newShortLegId, UUID newLongLegId) {
+        this.shortLegId = Objects.requireNonNull(newShortLegId);
+        this.longLegId = Objects.requireNonNull(newLongLegId);
+        this.updatedAt = Instant.now();
     }
 
     public UUID id() { return id; }

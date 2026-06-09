@@ -11,6 +11,8 @@ import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.pair.OptionPair;
 import com.recurrentsolution.trading.domain.pair.PairRole;
+import com.recurrentsolution.trading.domain.pair.PairStatus;
+import com.recurrentsolution.trading.domain.pair.PairType;
 import com.recurrentsolution.trading.domain.order.BrokerOrder;
 import com.recurrentsolution.trading.domain.order.BrokerOrderStatus;
 import com.recurrentsolution.trading.domain.order.OrderType;
@@ -108,6 +110,8 @@ public class RunOrchestrator implements TickListener {
     private final InstrumentMasterService instrumentMasterService;
     private final StrikeSelectionService strikeSelectionService;
     private final EnterSpreadEntryPlanner enterSpreadEntryPlanner;
+    private final RollPairEntryPlanner rollPairEntryPlanner;
+    private final PhaseSpreadContextFactory phaseSpreadContextFactory;
 
     /** In-memory run state — the heartbeat of the orchestrator. */
     private final RunCache runCache;
@@ -117,6 +121,23 @@ public class RunOrchestrator implements TickListener {
      * Ensures serial execution for a given run, parallel across runs.
      */
     private final ConcurrentHashMap<UUID, ExecutorService> runExecutors = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<UUID, PendingRoll> pendingRolls = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, PairType> closingPairs = new ConcurrentHashMap<>();
+
+    private enum RollStage { CLOSING, OPENING }
+
+    private record PendingRoll(
+            PairType pairType,
+            RollStage stage,
+            UUID pairId,
+            UUID oldShortLegId,
+            UUID oldLongLegId,
+            UUID newShortLegId,
+            UUID newLongLegId,
+            Instrument oldShortInstrument,
+            int exitLegsCompleted
+    ) {}
 
     public RunOrchestrator(
             RunRepository runRepository,
@@ -133,6 +154,8 @@ public class RunOrchestrator implements TickListener {
             InstrumentMasterService instrumentMasterService,
             StrikeSelectionService strikeSelectionService,
             EnterSpreadEntryPlanner enterSpreadEntryPlanner,
+            RollPairEntryPlanner rollPairEntryPlanner,
+            PhaseSpreadContextFactory phaseSpreadContextFactory,
             RunCache runCache) {
         this.runRepository        = runRepository;
         this.legRepository        = legRepository;
@@ -148,6 +171,8 @@ public class RunOrchestrator implements TickListener {
         this.instrumentMasterService = instrumentMasterService;
         this.strikeSelectionService  = strikeSelectionService;
         this.enterSpreadEntryPlanner = enterSpreadEntryPlanner;
+        this.rollPairEntryPlanner    = rollPairEntryPlanner;
+        this.phaseSpreadContextFactory = phaseSpreadContextFactory;
         this.runCache             = runCache;
     }
 
@@ -159,15 +184,21 @@ public class RunOrchestrator implements TickListener {
         log.info("RunOrchestrator: loading {} live run(s) from database", liveRuns.size());
         for (Run run : liveRuns) {
             List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(run.id());
-            runCache.put(run, legs);
+            List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
+            runCache.put(run, legs, pairs);
             executorFor(run.id());
 
-            Set<Instrument> instruments = new HashSet<>();
-            for (Leg leg : legs) instruments.add(leg.instrument());
-            if (!instruments.isEmpty()) {
-                subscriptionRegistry.register(run.id(), instruments);
+            if (isPhaseSpreadRun(run) && run.status() == RunStatus.ACTIVE) {
+                refreshShortSubscriptions(run.id(), legs, pairs);
+            } else {
+                Set<Instrument> instruments = new HashSet<>();
+                for (Leg leg : legs) instruments.add(leg.instrument());
+                if (!instruments.isEmpty()) {
+                    subscriptionRegistry.register(run.id(), instruments);
+                }
             }
-            log.info("RunOrchestrator: loaded run {} status={} legs={}", run.id(), run.status(), legs.size());
+            log.info("RunOrchestrator: loaded run {} status={} legs={} pairs={}",
+                    run.id(), run.status(), legs.size(), pairs.size());
         }
     }
 
@@ -234,11 +265,7 @@ public class RunOrchestrator implements TickListener {
 
             // Delegate to strategy
             Strategy strategy = strategyRegistry.find(run.strategyName());
-            StrategyContext ctx = run.toStrategyContext(
-                    instruments,
-                    (int) snapshot.openLegCount(),
-                    (int) snapshot.closedLegCount()
-            );
+            StrategyContext ctx = buildStrategyContext(snapshot, quotes);
 
             StrategyAction action = strategy.evaluate(ctx, Map.copyOf(quotes));
 
@@ -250,6 +277,8 @@ public class RunOrchestrator implements TickListener {
             switch (action) {
                 case EnterSpreadAction enter    -> handleEntry(snapshot, enter);
                 case SquareOffAction   squareOff -> handleSquareOff(snapshot, squareOff.reason());
+                case RollPairAction    roll      -> handleRollPair(snapshot, roll);
+                case ClosePairAction   close     -> handleClosePair(snapshot, close);
                 case RecoveryAction    recovery  -> handleRecovery(snapshot, recovery);
                 case NoOpAction        ignored   -> { /* handled above */ }
             }
@@ -296,7 +325,7 @@ public class RunOrchestrator implements TickListener {
         }
 
         persistRunAndLegsPairsAndOrders(run, plan.pairs(), legs, pendingOrders);
-        runCache.put(run, legs);
+        runCache.put(run, legs, plan.pairs());
         executorFor(run.id());
 
         for (int i = 0; i < legs.size(); i++) {
@@ -354,7 +383,7 @@ public class RunOrchestrator implements TickListener {
         // Update in-memory cache with legs
         List<Leg> allLegs = new ArrayList<>(snapshot.legs());
         allLegs.addAll(newLegs);
-        runCache.put(run, allLegs);
+        runCache.put(run, allLegs, snapshot.pairs());
 
         // 2. Place orders with broker (outside tx — network calls)
         for (int i = 0; i < newLegs.size(); i++) {
@@ -362,6 +391,62 @@ public class RunOrchestrator implements TickListener {
             BrokerOrder order = pendingOrders.get(i);
             placeEntryOrder(run, leg, order);
         }
+    }
+
+    // ── Roll / close pair handling ────────────────────────────────────────
+
+    private void handleRollPair(RunCache.RunSnapshot snapshot, RollPairAction action) {
+        Run run = snapshot.run();
+        if (run.status() != RunStatus.ACTIVE) return;
+        if (pendingRolls.containsKey(run.id()) || closingPairs.containsKey(run.id())) return;
+
+        PairType pairType = action.pairType();
+        OptionPair pair = snapshot.pairOfType(pairType).orElse(null);
+        if (pair == null || pair.status() != PairStatus.ACTIVE) return;
+
+        Leg shortLeg = findLeg(snapshot, pair.shortLegId());
+        Leg longLeg = findLeg(snapshot, pair.longLegId());
+        if (shortLeg == null || longLeg == null) return;
+        if (shortLeg.status() != LegStatus.ACTIVE || longLeg.status() != LegStatus.ACTIVE) return;
+
+        pendingRolls.put(run.id(), new PendingRoll(
+                pairType, RollStage.CLOSING, pair.id(),
+                shortLeg.id(), longLeg.id(), null, null,
+                shortLeg.instrument(), 0));
+
+        log.info("RunOrchestrator: rolling {} pair runId={} phase={}", pairType, run.id(), pair.phase());
+        placePairExitOrder(run, longLeg);
+        placePairExitOrder(run, shortLeg);
+    }
+
+    private void handleClosePair(RunCache.RunSnapshot snapshot, ClosePairAction action) {
+        Run run = snapshot.run();
+        if (run.status() != RunStatus.ACTIVE) return;
+        if (pendingRolls.containsKey(run.id()) || closingPairs.containsKey(run.id())) return;
+
+        PairType pairType = action.pairType();
+        OptionPair pair = snapshot.pairOfType(pairType).orElse(null);
+        if (pair == null || pair.status() != PairStatus.ACTIVE) return;
+
+        Leg shortLeg = findLeg(snapshot, pair.shortLegId());
+        Leg longLeg = findLeg(snapshot, pair.longLegId());
+        if (shortLeg == null || longLeg == null) return;
+        if (shortLeg.status() != LegStatus.ACTIVE && longLeg.status() != LegStatus.ACTIVE) return;
+
+        closingPairs.put(run.id(), pairType);
+        log.info("RunOrchestrator: final close {} pair runId={} reason={}", pairType, run.id(), action.reason());
+
+        if (longLeg.status() == LegStatus.ACTIVE) placePairExitOrder(run, longLeg);
+        if (shortLeg.status() == LegStatus.ACTIVE) placePairExitOrder(run, shortLeg);
+    }
+
+    private void placePairExitOrder(Run run, Leg leg) {
+        BrokerOrder exitOrder = BrokerOrder.createPendingPlacement(
+                run.id(), leg.id(), leg.instrument(), OrderType.MARKET, productTypeFor(run),
+                leg.isBuy() ? TransactionSide.SELL : TransactionSide.BUY,
+                leg.quantity(), null, false, true);
+        persistOrder(exitOrder);
+        placeExitOrder(run, leg, exitOrder);
     }
 
     // ── Square-off handling ───────────────────────────────────────────────
@@ -379,25 +464,19 @@ public class RunOrchestrator implements TickListener {
 
         run.transitionTo(RunStatus.SQUARING_OFF, "TICK_EVALUATION", reason);
         persistRunStateTransitions(run);
-        runCache.put(run, snapshot.legs());
+        pendingRolls.remove(run.id());
+        closingPairs.remove(run.id());
+        runCache.put(run, snapshot.legs(), snapshot.pairs());
 
-        boolean hasActiveLegs = snapshot.legs().stream().anyMatch(Leg::isOpen);
+        boolean hasActiveLegs = snapshot.legs().stream().anyMatch(l -> l.status() == LegStatus.ACTIVE);
         if (!hasActiveLegs) {
             completeRun(run, snapshot.legs());
             return;
         }
 
-        // Place exit orders for all ACTIVE legs
         for (Leg leg : snapshot.legs()) {
             if (leg.status() != LegStatus.ACTIVE) continue;
-
-            BrokerOrder exitOrder = BrokerOrder.createPendingPlacement(
-                    run.id(), leg.id(), leg.instrument(), OrderType.MARKET, ProductType.MIS,
-                    leg.isBuy() ? TransactionSide.SELL : TransactionSide.BUY,
-                    leg.quantity(), null, false, true);
-
-            persistOrder(exitOrder);
-            placeExitOrder(run, leg, exitOrder);
+            placePairExitOrder(run, leg);
         }
     }
 
@@ -408,7 +487,7 @@ public class RunOrchestrator implements TickListener {
         run.transitionTo(RunStatus.RECOVERY_PENDING, "ORDER_FAILURE", action.reason());
         run.recordRecoveryAttempt(action.reason());
         persistRunStateTransitions(run);
-        runCache.put(run, snapshot.legs());
+        runCache.put(run, snapshot.legs(), snapshot.pairs());
         auditRepository.save(AuditEvent.recoveryStarted(run.id(), run.recoveryAttempts(), action.reason()));
         log.warn("RunOrchestrator: runId={} entered RECOVERY_PENDING attempt={}",
                  run.id(), run.recoveryAttempts());
@@ -533,8 +612,9 @@ public class RunOrchestrator implements TickListener {
                     RunCache.RunSnapshot snapshot = runCache.get(runId).orElse(null);
                     if (snapshot == null) {
                         List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
-                        snapshot = new RunCache.RunSnapshot(run, legs);
-                        runCache.put(run, legs);
+                        List<OptionPair> pairs = optionPairRepository.findByRunId(runId);
+                        snapshot = new RunCache.RunSnapshot(run, legs, pairs);
+                        runCache.put(run, legs, pairs);
                     }
 
                     log.info("RunOrchestrator: initiating scheduled square-off for runId={}", runId);
@@ -588,32 +668,18 @@ public class RunOrchestrator implements TickListener {
                 log.info("RunOrchestrator: leg ACTIVE runId={} legId={}", run.id(), leg.id());
 
                 List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
-                runCache.put(run, updatedLegs);
+                List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
+                runCache.put(run, updatedLegs, pairs);
 
-                if (run.status() == RunStatus.ENTRY_IN_PROGRESS
+                PendingRoll roll = pendingRolls.get(run.id());
+                if (roll != null && roll.stage() == RollStage.OPENING) {
+                    if (isRollEntryComplete(updatedLegs, roll)) {
+                        completeRoll(run, pairs, roll);
+                    }
+                } else if (run.status() == RunStatus.ENTRY_IN_PROGRESS
                         && updatedLegs.size() >= 4
                         && updatedLegs.stream().allMatch(l -> l.status() == LegStatus.ACTIVE)) {
-                    Money spotPrice = updatedLegs.stream()
-                            .filter(l -> l.pairRole() == PairRole.SHORT)
-                            .map(Leg::instrument)
-                            .map(quoteCache::get)
-                            .flatMap(Optional::stream)
-                            .map(Quote::lastTradedPrice)
-                            .findFirst()
-                            .orElse(avgPrice);
-                    run.recordEntry(Instant.now(), spotPrice);
-                    run.transitionTo(RunStatus.ACTIVE, "ALL_ENTRY_FILLS", "All four entry orders filled");
-                    persistRunStateTransitions(run);
-                    persistRunOnly(run);
-
-                    Set<Instrument> shortInstruments = updatedLegs.stream()
-                            .filter(l -> l.pairRole() == PairRole.SHORT)
-                            .map(Leg::instrument)
-                            .collect(Collectors.toSet());
-                    subscriptionRegistry.register(run.id(), shortInstruments);
-                    runCache.put(run, updatedLegs);
-                    log.info("RunOrchestrator: runId={} ACTIVE after all entry fills, subscribed {} short leg(s)",
-                            run.id(), shortInstruments.size());
+                    activateRunAfterEntry(run, updatedLegs, pairs, avgPrice);
                 }
             } else if (order.isExitOrder() && leg.status() == LegStatus.EXIT_ORDERED) {
                 leg.recordExitFilled(avgPrice, event.receivedAt());
@@ -624,12 +690,31 @@ public class RunOrchestrator implements TickListener {
                          run.id(), leg.id(), leg.legPnl());
 
                 List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
-                runCache.put(run, updatedLegs);
+                List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
+                runCache.put(run, updatedLegs, pairs);
 
-                // Check if all legs are now closed → run COMPLETED
-                boolean allClosed = updatedLegs.stream().allMatch(Leg::isClosed);
-                if (allClosed && run.status() == RunStatus.SQUARING_OFF) {
-                    completeRun(run, updatedLegs);
+                PendingRoll roll = pendingRolls.get(run.id());
+                if (roll != null && roll.stage() == RollStage.CLOSING
+                        && (leg.id().equals(roll.oldShortLegId()) || leg.id().equals(roll.oldLongLegId()))) {
+                    int completed = roll.exitLegsCompleted() + 1;
+                    if (completed < 2) {
+                        pendingRolls.put(run.id(), new PendingRoll(
+                                roll.pairType(), RollStage.CLOSING, roll.pairId(),
+                                roll.oldShortLegId(), roll.oldLongLegId(),
+                                roll.newShortLegId(), roll.newLongLegId(),
+                                roll.oldShortInstrument(), completed));
+                    } else {
+                        startRollOpening(run, updatedLegs, pairs, roll);
+                    }
+                } else if (closingPairs.containsKey(run.id())) {
+                    handleClosePairExitFilled(run, updatedLegs, pairs, closingPairs.get(run.id()));
+                } else if (run.status() == RunStatus.SQUARING_OFF) {
+                    boolean allClosed = updatedLegs.stream()
+                            .filter(l -> l.status() != LegStatus.FAILED)
+                            .allMatch(Leg::isClosed);
+                    if (allClosed) {
+                        completeRun(run, updatedLegs);
+                    }
                 }
             }
 
@@ -712,6 +797,183 @@ public class RunOrchestrator implements TickListener {
     }
 
     // ── Utility helpers ───────────────────────────────────────────────────
+
+    private StrategyContext buildStrategyContext(RunCache.RunSnapshot snapshot, Map<Instrument, Quote> quotes) {
+        Run run = snapshot.run();
+        if (isPhaseSpreadRun(run)) {
+            Set<PairType> rollsInProgress = new HashSet<>();
+            PendingRoll roll = pendingRolls.get(run.id());
+            if (roll != null) rollsInProgress.add(roll.pairType());
+            return phaseSpreadContextFactory.build(
+                    run, snapshot.legs(), snapshot.pairs(), quotes, rollsInProgress);
+        }
+        return run.toStrategyContext(
+                snapshot.legs().stream().map(Leg::instrument).toList(),
+                (int) snapshot.openLegCount(),
+                (int) snapshot.closedLegCount());
+    }
+
+    private void activateRunAfterEntry(Run run, List<Leg> legs, List<OptionPair> pairs, Money fallbackSpot) {
+        for (OptionPair pair : pairs) {
+            if (pair.status() == PairStatus.PENDING) {
+                pair.transitionTo(PairStatus.ACTIVE);
+            }
+        }
+        optionPairRepository.saveAll(pairs);
+
+        Money spotPrice = legs.stream()
+                .filter(l -> l.pairRole() == PairRole.SHORT)
+                .map(Leg::instrument)
+                .map(quoteCache::get)
+                .flatMap(Optional::stream)
+                .map(Quote::lastTradedPrice)
+                .findFirst()
+                .orElse(fallbackSpot);
+        run.recordEntry(Instant.now(), spotPrice);
+        run.transitionTo(RunStatus.ACTIVE, "ALL_ENTRY_FILLS", "All four entry orders filled");
+        persistRunStateTransitions(run);
+        persistRunOnly(run);
+        refreshShortSubscriptions(run.id(), legs, pairs);
+        runCache.put(run, legs, pairs);
+        log.info("RunOrchestrator: runId={} ACTIVE after all entry fills", run.id());
+    }
+
+    private void startRollOpening(Run run, List<Leg> legs, List<OptionPair> pairs, PendingRoll roll) {
+        OptionPair pair = pairs.stream().filter(p -> p.id().equals(roll.pairId())).findFirst().orElse(null);
+        if (pair == null) {
+            pendingRolls.remove(run.id());
+            return;
+        }
+
+        PhaseSpreadConfig config = run.configSnapshot();
+        List<SensexOptionInstrument> chain = instrumentMasterService.loadSensexOptions(run.expiryDate());
+        PairLegSelection selection = roll.pairType() == PairType.CE
+                ? strikeSelectionService.selectCePair(config, chain)
+                : strikeSelectionService.selectPePair(config, chain);
+
+        int nextLegNumber = legs.stream().mapToInt(Leg::legNumber).max().orElse(0) + 1;
+        RollPairEntryPlanner.Plan plan = rollPairEntryPlanner.plan(run, pair, selection, nextLegNumber);
+        Leg newLong = plan.newLegs().get(0);
+        Leg newShort = plan.newLegs().get(1);
+
+        pair.updateLegRefs(newShort.id(), newLong.id());
+        List<Leg> allLegs = new ArrayList<>(legs);
+        allLegs.addAll(plan.newLegs());
+
+        List<BrokerOrder> orders = new ArrayList<>();
+        for (int i = 0; i < plan.orderSequence().size(); i++) {
+            EnterSpreadAction.LegDefinition def = plan.orderSequence().get(i);
+            Leg leg = plan.newLegs().get(i);
+            orders.add(BrokerOrder.createPendingPlacement(
+                    run.id(), leg.id(), def.instrument(), OrderType.MARKET, ProductType.NRML,
+                    def.isBuy() ? TransactionSide.BUY : TransactionSide.SELL,
+                    def.quantity(), null, true, false));
+        }
+
+        persistRollOpening(run, pair, plan.newLegs(), orders);
+        runCache.put(run, allLegs, pairs);
+
+        pendingRolls.put(run.id(), new PendingRoll(
+                roll.pairType(), RollStage.OPENING, roll.pairId(),
+                roll.oldShortLegId(), roll.oldLongLegId(),
+                newShort.id(), newLong.id(), roll.oldShortInstrument(), 2));
+
+        for (int i = 0; i < plan.newLegs().size(); i++) {
+            placeEntryOrder(run, plan.newLegs().get(i), orders.get(i));
+        }
+    }
+
+    private boolean isRollEntryComplete(List<Leg> legs, PendingRoll roll) {
+        if (roll.newShortLegId() == null || roll.newLongLegId() == null) return false;
+        boolean shortActive = legs.stream()
+                .anyMatch(l -> l.id().equals(roll.newShortLegId()) && l.status() == LegStatus.ACTIVE);
+        boolean longActive = legs.stream()
+                .anyMatch(l -> l.id().equals(roll.newLongLegId()) && l.status() == LegStatus.ACTIVE);
+        return shortActive && longActive;
+    }
+
+    private void completeRoll(Run run, List<OptionPair> pairs, PendingRoll roll) {
+        OptionPair pair = pairs.stream().filter(p -> p.id().equals(roll.pairId())).findFirst().orElse(null);
+        if (pair != null) {
+            pair.incrementPhase();
+            if (pair.status() != PairStatus.ACTIVE) {
+                pair.transitionTo(PairStatus.ACTIVE);
+            }
+            optionPairRepository.save(pair);
+        }
+        pendingRolls.remove(run.id());
+
+        List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(run.id());
+        pairs = optionPairRepository.findByRunId(run.id());
+        refreshShortSubscriptions(run.id(), legs, pairs);
+        runCache.put(run, legs, pairs);
+        log.info("RunOrchestrator: roll complete runId={} pair={} newPhase={}",
+                run.id(), roll.pairType(), pair != null ? pair.phase() : -1);
+    }
+
+    private void handleClosePairExitFilled(Run run, List<Leg> legs, List<OptionPair> pairs, PairType pairType) {
+        OptionPair pair = pairs.stream().filter(p -> p.pairType() == pairType).findFirst().orElse(null);
+        if (pair == null) {
+            closingPairs.remove(run.id());
+            return;
+        }
+
+        Leg shortLeg = findLegById(legs, pair.shortLegId()).orElse(null);
+        Leg longLeg = findLegById(legs, pair.longLegId()).orElse(null);
+        boolean shortDone = shortLeg == null || shortLeg.isClosed();
+        boolean longDone = longLeg == null || longLeg.isClosed();
+        if (!shortDone || !longDone) return;
+
+        pair.transitionTo(PairStatus.FINAL_CLOSED);
+        optionPairRepository.save(pair);
+        closingPairs.remove(run.id());
+
+        pairs = optionPairRepository.findByRunId(run.id());
+        refreshShortSubscriptions(run.id(), legs, pairs);
+        runCache.put(run, legs, pairs);
+        log.info("RunOrchestrator: pair {} FINAL_CLOSED runId={}", pairType, run.id());
+    }
+
+    private void refreshShortSubscriptions(UUID runId, List<Leg> legs, List<OptionPair> pairs) {
+        Set<Instrument> shorts = new HashSet<>();
+        for (OptionPair pair : pairs) {
+            if (pair.status() == PairStatus.ACTIVE) {
+                findLegById(legs, pair.shortLegId())
+                        .ifPresent(l -> shorts.add(l.instrument()));
+            }
+        }
+        if (!shorts.isEmpty()) {
+            subscriptionRegistry.register(runId, shorts);
+        }
+    }
+
+    private Leg findLeg(RunCache.RunSnapshot snapshot, UUID legId) {
+        return findLegById(snapshot.legs(), legId).orElse(null);
+    }
+
+    private Optional<Leg> findLegById(List<Leg> legs, UUID legId) {
+        return legs.stream().filter(l -> l.id().equals(legId)).findFirst();
+    }
+
+    private boolean isPhaseSpreadRun(Run run) {
+        return PhaseSpreadStrategy.NAME.equals(run.strategyName());
+    }
+
+    private ProductType productTypeFor(Run run) {
+        return isPhaseSpreadRun(run) ? ProductType.NRML : ProductType.MIS;
+    }
+
+    @Transactional
+    public void persistRollOpening(Run run, OptionPair pair, List<Leg> newLegs, List<BrokerOrder> orders) {
+        optionPairRepository.save(pair);
+        legRepository.saveAll(newLegs);
+        for (BrokerOrder o : orders) orderRepository.save(o);
+    }
+
+    @Transactional
+    public void persistPair(OptionPair pair) {
+        optionPairRepository.save(pair);
+    }
 
     private Money calculateUnrealisedPnl(List<Leg> legs, Map<Instrument, Quote> quotes) {
         Money total = Money.ZERO;

@@ -62,6 +62,8 @@ class RunOrchestratorScheduledEntryTest {
     @Mock private StrikeSelectionService strikeSelectionService;
 
     private final EnterSpreadEntryPlanner enterSpreadEntryPlanner = new EnterSpreadEntryPlanner();
+    private final RollPairEntryPlanner rollPairEntryPlanner = new RollPairEntryPlanner();
+    private final PhaseSpreadContextFactory phaseSpreadContextFactory = new PhaseSpreadContextFactory();
     private RunCache runCache;
     private RunOrchestrator orchestrator;
 
@@ -77,7 +79,7 @@ class RunOrchestratorScheduledEntryTest {
                 sessionRepository, auditRepository, runStateRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
                 instrumentMasterService, strikeSelectionService, enterSpreadEntryPlanner,
-                runCache
+                rollPairEntryPlanner, phaseSpreadContextFactory, runCache
         );
 
         LocalDate expiry = LocalDate.of(2026, 6, 12);
@@ -126,7 +128,7 @@ class RunOrchestratorScheduledEntryTest {
         run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "test");
         EnterSpreadEntryPlanner.Plan plan = enterSpreadEntryPlanner.plan(run, buildSelection(run.expiryDate()));
         List<Leg> legs = new ArrayList<>(plan.legs());
-        runCache.put(run, legs);
+        runCache.put(run, legs, plan.pairs());
 
         List<BrokerOrder> orders = new ArrayList<>();
         for (Leg leg : legs) {
@@ -146,6 +148,8 @@ class RunOrchestratorScheduledEntryTest {
         });
         when(runRepository.save(any(Run.class))).thenAnswer(inv -> inv.getArgument(0));
         when(legRepository.findByRunIdOrderByLegNumber(runId)).thenAnswer(inv -> legs);
+        when(optionPairRepository.findByRunId(runId)).thenAnswer(inv -> plan.pairs());
+        when(optionPairRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(legRepository.save(any(Leg.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Method processOrderUpdate = RunOrchestrator.class.getDeclaredMethod(

@@ -1,0 +1,231 @@
+package com.recurrentsolution.trading.runtime.orchestrator;
+
+import com.recurrentsolution.trading.application.port.*;
+import com.recurrentsolution.trading.domain.common.Instrument;
+import com.recurrentsolution.trading.domain.common.Money;
+import com.recurrentsolution.trading.domain.leg.Leg;
+import com.recurrentsolution.trading.domain.leg.LegStatus;
+import com.recurrentsolution.trading.domain.leg.OptionType;
+import com.recurrentsolution.trading.domain.order.BrokerOrder;
+import com.recurrentsolution.trading.domain.order.OrderType;
+import com.recurrentsolution.trading.domain.order.ProductType;
+import com.recurrentsolution.trading.domain.pair.OptionPair;
+import com.recurrentsolution.trading.domain.pair.PairStatus;
+import com.recurrentsolution.trading.domain.pair.PairType;
+import com.recurrentsolution.trading.domain.run.Run;
+import com.recurrentsolution.trading.domain.run.RunStatus;
+import com.recurrentsolution.trading.domain.strategy.PairLegSelection;
+import com.recurrentsolution.trading.domain.strategy.RollPairAction;
+import com.recurrentsolution.trading.domain.strategy.SpreadLegSelection;
+import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfigDefaults;
+import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
+import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
+import com.recurrentsolution.trading.runtime.market.QuoteCache;
+import com.recurrentsolution.trading.runtime.registry.TokenSubscriptionRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("RunOrchestrator roll pair")
+class RunOrchestratorRollPairTest {
+
+    @Mock private RunRepository runRepository;
+    @Mock private LegRepository legRepository;
+    @Mock private OptionPairRepository optionPairRepository;
+    @Mock private BrokerOrderRepository orderRepository;
+    @Mock private BrokerSessionRepository sessionRepository;
+    @Mock private AuditEventRepository auditRepository;
+    @Mock private RunStateRepository runStateRepository;
+    @Mock private BrokerClient brokerClient;
+    @Mock private QuoteCache quoteCache;
+    @Mock private TokenSubscriptionRegistry subscriptionRegistry;
+    @Mock private StrategyRegistry strategyRegistry;
+    @Mock private InstrumentMasterService instrumentMasterService;
+    @Mock private StrikeSelectionService strikeSelectionService;
+
+    private final EnterSpreadEntryPlanner enterSpreadEntryPlanner = new EnterSpreadEntryPlanner();
+    private final RollPairEntryPlanner rollPairEntryPlanner = new RollPairEntryPlanner();
+    private final PhaseSpreadContextFactory phaseSpreadContextFactory = new PhaseSpreadContextFactory();
+    private RunCache runCache;
+    private RunOrchestrator orchestrator;
+
+    private Run run;
+    private UUID runId;
+    private List<OptionPair> pairs;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        runCache = new RunCache();
+        orchestrator = new RunOrchestrator(
+                runRepository, legRepository, optionPairRepository, orderRepository,
+                sessionRepository, auditRepository, runStateRepository, brokerClient,
+                quoteCache, subscriptionRegistry, strategyRegistry,
+                instrumentMasterService, strikeSelectionService, enterSpreadEntryPlanner,
+                rollPairEntryPlanner, phaseSpreadContextFactory, runCache
+        );
+
+        runId = UUID.randomUUID();
+        run = Run.reconstitute(
+                runId, "PHASE_SPREAD", "SENSEX", LocalDate.of(2026, 6, 12),
+                Money.of("10000"), 1, 20,
+                RunStatus.ACTIVE,
+                Money.ZERO, Money.ZERO, Money.ZERO,
+                Instant.now(), null, Money.ZERO, null,
+                null, null, 0,
+                1L, Instant.now(), Instant.now(), "test-user",
+                UUID.randomUUID(), PhaseSpreadConfigDefaults.platformDefault()
+        );
+        injectSyncExecutor(runId);
+    }
+
+    @Test
+    @DisplayName("CE roll increments phase only after new legs fill and refreshes subscription")
+    void rollCePairIncrementsPhaseAfterFills() throws Exception {
+        SpreadLegSelection selection = buildInitialSelection();
+        EnterSpreadEntryPlanner.Plan entryPlan = enterSpreadEntryPlanner.plan(run, selection);
+        List<Leg> legs = new ArrayList<>(entryPlan.legs());
+        for (Leg leg : legs) {
+            leg.recordEntryOrderPlaced(UUID.randomUUID());
+            leg.recordEntryFilled(Money.of("50"), Instant.now());
+        }
+        pairs = new ArrayList<>(entryPlan.pairs());
+        for (OptionPair p : pairs) p.transitionTo(PairStatus.ACTIVE);
+
+        OptionPair cePair = pairs.stream().filter(p -> p.pairType() == PairType.CE).findFirst().orElseThrow();
+        assertThat(cePair.phase()).isZero();
+
+        runCache.put(run, legs, pairs);
+
+        Method handleRollPair = RunOrchestrator.class.getDeclaredMethod(
+                "handleRollPair", RunCache.RunSnapshot.class, RollPairAction.class);
+        handleRollPair.setAccessible(true);
+        Method processOrderUpdate = RunOrchestrator.class.getDeclaredMethod(
+                "processOrderUpdate", OrderUpdateEvent.class, UUID.class);
+        processOrderUpdate.setAccessible(true);
+
+        Map<UUID, BrokerOrder> savedOrders = new HashMap<>();
+        when(brokerClient.placeOrder(any())).thenReturn("broker-order");
+        when(orderRepository.save(any())).thenAnswer(inv -> {
+            BrokerOrder o = inv.getArgument(0);
+            savedOrders.put(o.id(), o);
+            return o;
+        });
+        when(optionPairRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(legRepository.save(any(Leg.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(legRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(runRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(instrumentMasterService.loadSensexOptions(any())).thenReturn(List.of());
+        when(strikeSelectionService.selectCePair(any(), any())).thenReturn(buildRollCeSelection());
+
+        RunCache.RunSnapshot snapshot = runCache.get(runId).orElseThrow();
+        handleRollPair.invoke(orchestrator, snapshot, new RollPairAction(PairType.CE));
+
+        List<BrokerOrder> ceExitOrders = savedOrders.values().stream()
+                .filter(BrokerOrder::isExitOrder)
+                .filter(o -> snapshot.legs().stream()
+                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == OptionType.CE))
+                .toList();
+        assertThat(ceExitOrders).hasSize(2);
+
+        when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
+
+        for (BrokerOrder exitOrder : ceExitOrders) {
+            when(legRepository.findByRunIdOrderByLegNumber(runId))
+                    .thenReturn(runCache.get(runId).orElseThrow().legs());
+            when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+            processOrderUpdate.invoke(orchestrator, fillEvent(exitOrder), exitOrder.id());
+        }
+
+        assertThat(cePair.phase()).isZero();
+
+        List<BrokerOrder> ceEntryOrders = savedOrders.values().stream()
+                .filter(BrokerOrder::isEntryOrder)
+                .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
+                        .anyMatch(l -> l.id().equals(o.legId())
+                                && l.optionType() == OptionType.CE
+                                && l.status() == LegStatus.ENTRY_ORDERED))
+                .toList();
+        assertThat(ceEntryOrders).hasSize(2);
+
+        for (BrokerOrder entryOrder : ceEntryOrders) {
+            when(legRepository.findByRunIdOrderByLegNumber(runId))
+                    .thenReturn(runCache.get(runId).orElseThrow().legs());
+            when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+            processOrderUpdate.invoke(orchestrator, fillEvent(entryOrder), entryOrder.id());
+        }
+
+        assertThat(cePair.phase()).isEqualTo(1);
+        assertThat(cePair.status()).isEqualTo(PairStatus.ACTIVE);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Set<Instrument>> captor = ArgumentCaptor.forClass(Set.class);
+        verify(subscriptionRegistry, atLeastOnce()).register(eq(runId), captor.capture());
+        Set<Instrument> lastSubscription = captor.getAllValues().get(captor.getAllValues().size() - 1);
+        assertThat(lastSubscription).hasSize(2);
+        assertThat(lastSubscription.stream().anyMatch(i -> i.token() == 79201L)).isTrue();
+    }
+
+    private OrderUpdateEvent fillEvent(BrokerOrder order) {
+        return new OrderUpdateEvent(
+                order.brokerOrderId(), "COMPLETE", order.quantity(), "55.00",
+                null, order.instrument().tradingSymbol(), Instant.now()
+        );
+    }
+
+    private SpreadLegSelection buildInitialSelection() {
+        return new SpreadLegSelection(
+                resolved(79001, "SENSEX2560979000CE", 79000, OptionType.CE, false),
+                resolved(79301, "SENSEX2560979300CE", 79300, OptionType.CE, true),
+                resolved(79002, "SENSEX2560979000PE", 79000, OptionType.PE, false),
+                resolved(78702, "SENSEX2560978700PE", 78700, OptionType.PE, true)
+        );
+    }
+
+    private PairLegSelection buildRollCeSelection() {
+        return new PairLegSelection(
+                resolved(79201, "SENSEX2560979200CE", 79200, OptionType.CE, false),
+                resolved(79501, "SENSEX2560979500CE", 79500, OptionType.CE, true)
+        );
+    }
+
+    private SpreadLegSelection.ResolvedLeg resolved(
+            long token, String symbol, int strike, OptionType type, boolean isBuy) {
+        return new SpreadLegSelection.ResolvedLeg(
+                Instrument.of(token, symbol, "BFO"), Money.of(strike), type, isBuy);
+    }
+
+    private void injectSyncExecutor(UUID runId) throws Exception {
+        ExecutorService direct = new AbstractExecutorService() {
+            private volatile boolean shutdown;
+            @Override public void shutdown() { shutdown = true; }
+            @Override public List<Runnable> shutdownNow() { shutdown = true; return List.of(); }
+            @Override public boolean isShutdown() { return shutdown; }
+            @Override public boolean isTerminated() { return shutdown; }
+            @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
+            @Override public void execute(Runnable command) { command.run(); }
+        };
+        Field field = RunOrchestrator.class.getDeclaredField("runExecutors");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<UUID, ExecutorService> executors = (Map<UUID, ExecutorService>) field.get(orchestrator);
+        executors.put(runId, direct);
+    }
+}
