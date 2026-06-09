@@ -46,8 +46,9 @@ RUN apk add --no-cache curl
 
 # Security: run as non-root user
 # addgroup -S = system group, adduser -S = system user, no password, no home dir
-RUN addgroup -S trading && adduser -S trading -G trading
-USER trading
+RUN addgroup -S trading && adduser -S trading -G trading \
+    && mkdir -p /var/log/trading \
+    && chown trading:trading /var/log/trading
 
 WORKDIR /app
 
@@ -59,7 +60,8 @@ COPY --from=builder /build/target/*.jar app.jar
 # MaxRAMPercentage=75.0:  Cap heap at 75% of container RAM (leaves room for metaspace, etc.)
 # ExitOnOutOfMemoryError: Fail fast — let the orchestrator restart rather than limp along
 # security.egd:           /dev/./urandom avoids blocking on entropy (safe for non-crypto use)
-ENV JAVA_OPTS="\
+ENV LOG_PATH=/var/log/trading \
+    JAVA_OPTS="\
   -XX:+UseContainerSupport \
   -XX:MaxRAMPercentage=75.0 \
   -XX:+ExitOnOutOfMemoryError \

@@ -59,10 +59,13 @@ services:
       DB_USER:         trading_user
       DB_PASSWORD:     trading_pass
       SERVER_PORT:     8080
+      LOG_PATH:        /var/log/trading
       KITE_API_KEY:    ${KITE_API_KEY:-placeholder}
       KITE_API_SECRET: ${KITE_API_SECRET:-placeholder}
       # Activate 'docker' Spring profile for any docker-specific overrides
       SPRING_PROFILES_ACTIVE: default
+    volumes:
+      - trading_logs:/var/log/trading
     ports:
       - "8080:8080"
     depends_on:
@@ -102,6 +105,8 @@ services:
 # ── Volumes ────────────────────────────────────────────────
 volumes:
   postgres_data_full:
+    driver: local
+  trading_logs:
     driver: local
 
 # ── Networks ───────────────────────────────────────────────

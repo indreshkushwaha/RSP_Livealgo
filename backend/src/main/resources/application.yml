@@ -86,14 +86,16 @@ management:
       show-details: when-authorized
 
 # ── Logging ───────────────────────────────────────────────
+# Levels apply via Spring Boot; appenders configured in logback-spring.xml
+# (console + async rolling file at logging.file.path).
 logging:
+  file:
+    path: ${LOG_PATH:./logs}
   level:
     root: INFO
     com.recurrentsolution.trading: DEBUG
     org.springframework.web: INFO
     org.hibernate.SQL: WARN
-  pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
 
 # ── OpenAPI / Swagger ─────────────────────────────────────
 springdoc:
