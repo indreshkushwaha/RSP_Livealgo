@@ -5,6 +5,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -69,6 +71,13 @@ public class RunJpaEntity {
 
     @Column(name = "broker_session_id")
     private UUID brokerSessionId;
+
+    @Column(name = "config_snapshot_id")
+    private UUID configSnapshotId;
+
+    @Column(name = "config_snapshot")
+    @JdbcTypeCode(SqlTypes.JSON)
+    private String configSnapshot;
 
     @Column(name = "failure_reason", columnDefinition = "TEXT")
     private String failureReason;

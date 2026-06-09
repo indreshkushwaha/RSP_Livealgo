@@ -6,6 +6,7 @@ import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.run.RunState;
 import com.recurrentsolution.trading.domain.run.RunStatus;
+import com.recurrentsolution.trading.infrastructure.persistence.converter.PhaseSpreadConfigConverter;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -117,6 +118,8 @@ public class RunPersistenceAdapter implements RunRepository, RunStateRepository 
         e.setCreatedAt(r.createdAt());
         e.setUpdatedAt(r.updatedAt());
         e.setCreatedBy(r.createdBy());
+        e.setConfigSnapshotId(r.configSnapshotId());
+        e.setConfigSnapshot(PhaseSpreadConfigConverter.toJson(r.configSnapshot()));
         return e;
     }
 
@@ -130,7 +133,8 @@ public class RunPersistenceAdapter implements RunRepository, RunStateRepository 
             e.getTotalCharges()  != null ? e.getTotalCharges()  : Money.ZERO,
             e.getEntryAt(), e.getExitAt(), e.getEntrySpotPrice(), e.getExitSpotPrice(),
             e.getBrokerSessionId(), e.getFailureReason(), e.getRecoveryAttempts(),
-            e.getVersion(), e.getCreatedAt(), e.getUpdatedAt(), e.getCreatedBy()
+            e.getVersion(), e.getCreatedAt(), e.getUpdatedAt(), e.getCreatedBy(),
+            e.getConfigSnapshotId(), PhaseSpreadConfigConverter.fromJson(e.getConfigSnapshot())
         );
     }
 

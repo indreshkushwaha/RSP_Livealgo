@@ -54,13 +54,21 @@ public record RunState(
      * There is no "from" status — the run starts at AWAITING_ENTRY.
      */
     public static RunState initial(UUID runId, Instant at) {
+        return initial(runId, RunStatus.AWAITING_ENTRY, "Run created and queued for entry", at);
+    }
+
+    public static RunState initialScheduled(UUID runId, Instant at) {
+        return initial(runId, RunStatus.SCHEDULED, "Run created and scheduled for entry", at);
+    }
+
+    private static RunState initial(UUID runId, RunStatus status, String contextNote, Instant at) {
         return new RunState(
             UUID.randomUUID(),
             runId,
             null,
-            RunStatus.AWAITING_ENTRY,
+            status,
             "RUN_CREATED",
-            "Run created and queued for entry",
+            contextNote,
             Money.ZERO,
             at
         );

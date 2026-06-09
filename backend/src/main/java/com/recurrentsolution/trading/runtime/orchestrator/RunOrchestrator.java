@@ -18,6 +18,7 @@ import com.recurrentsolution.trading.domain.run.RunState;
 import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.strategy.*;
 import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
+import com.recurrentsolution.trading.runtime.event.ScheduledTaskFiredEvent;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.market.TickListener;
 import com.recurrentsolution.trading.runtime.registry.TokenSubscriptionRegistry;
@@ -82,8 +83,8 @@ public class RunOrchestrator implements TickListener {
 
     /** Statuses that should be loaded into cache at startup. */
     private static final List<RunStatus> LIVE_STATUSES = List.of(
-        RunStatus.AWAITING_ENTRY, RunStatus.ACTIVE,
-        RunStatus.SQUARING_OFF, RunStatus.RECOVERY_PENDING, RunStatus.DEGRADED
+        RunStatus.SCHEDULED, RunStatus.ENTRY_IN_PROGRESS, RunStatus.AWAITING_ENTRY,
+        RunStatus.ACTIVE, RunStatus.SQUARING_OFF, RunStatus.RECOVERY_PENDING, RunStatus.DEGRADED
     );
 
     // ── Dependencies ─────────────────────────────────────────────────────
@@ -314,6 +315,12 @@ public class RunOrchestrator implements TickListener {
         persistRunStateTransitions(run);
         runCache.put(run, snapshot.legs());
 
+        boolean hasActiveLegs = snapshot.legs().stream().anyMatch(Leg::isOpen);
+        if (!hasActiveLegs) {
+            completeRun(run, snapshot.legs());
+            return;
+        }
+
         // Place exit orders for all ACTIVE legs
         for (Leg leg : snapshot.legs()) {
             if (leg.status() != LegStatus.ACTIVE) continue;
@@ -428,6 +435,58 @@ public class RunOrchestrator implements TickListener {
                 return;
             }
             handleSquareOff(snapshot, event.reason() + " [manual by " + event.initiatedBy() + "]");
+        });
+    }
+
+    /**
+     * Scheduled task fired event from background poller.
+     */
+    @EventListener
+    public void onScheduledTaskFired(ScheduledTaskFiredEvent event) {
+        UUID runId = event.runId();
+        executorFor(runId).submit(() -> {
+            try {
+                log.info("RunOrchestrator: handling ScheduledTaskFiredEvent for runId={}, taskType={}",
+                        runId, event.taskType());
+
+                Run run = runRepository.findById(runId).orElse(null);
+                if (run == null) {
+                    log.warn("RunOrchestrator: ScheduledTaskFiredEvent for unknown runId={}", runId);
+                    return;
+                }
+
+                if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.ENTRY) {
+                    if (run.status() != RunStatus.SCHEDULED) {
+                        log.warn("RunOrchestrator: ENTRY task fired for runId={} but status is {}",
+                                runId, run.status());
+                        return;
+                    }
+
+                    run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "Entry task fired");
+                    // Place entry orders (if strategy defines any; for PhaseSpread dummy/placeholder, we transition directly to ACTIVE)
+                    run.transitionTo(RunStatus.ACTIVE, "SCHEDULER", "Entry orders completed (auto-fill placeholder)");
+
+                    persistRunStateTransitions(run);
+                    persistRunOnly(run);
+
+                    List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
+                    runCache.put(run, legs);
+
+                    log.info("RunOrchestrator: runId={} transitioned to ACTIVE via Scheduled ENTRY task", runId);
+                } else if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.EXIT) {
+                    RunCache.RunSnapshot snapshot = runCache.get(runId).orElse(null);
+                    if (snapshot == null) {
+                        List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
+                        snapshot = new RunCache.RunSnapshot(run, legs);
+                        runCache.put(run, legs);
+                    }
+
+                    log.info("RunOrchestrator: initiating scheduled square-off for runId={}", runId);
+                    handleSquareOff(snapshot, "Scheduled exit task fired");
+                }
+            } catch (Exception e) {
+                log.error("RunOrchestrator: error handling ScheduledTaskFiredEvent for runId={}", runId, e);
+            }
         });
     }
 

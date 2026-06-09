@@ -40,6 +40,16 @@ package com.recurrentsolution.trading.domain.run;
 public enum RunStatus {
 
     /**
+     * Run has been created but starts in future. Waiting for scheduling triggers to start.
+     */
+    SCHEDULED,
+
+    /**
+     * Entry scheduled time reached. Placement of entry orders is in progress.
+     */
+    ENTRY_IN_PROGRESS,
+
+    /**
      * Run has been created. Waiting for market conditions to trigger entry.
      * Legs are defined but no orders have been placed.
      */
@@ -100,6 +110,6 @@ public enum RunStatus {
 
     /** Returns true if the run can be operated on by the RunOrchestrator normally. */
     public boolean isOperational() {
-        return this == AWAITING_ENTRY || this == ACTIVE || this == SQUARING_OFF;
+        return this == AWAITING_ENTRY || this == ACTIVE || this == SQUARING_OFF || this == ENTRY_IN_PROGRESS;
     }
 }

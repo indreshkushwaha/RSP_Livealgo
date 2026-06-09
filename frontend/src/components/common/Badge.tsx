@@ -12,6 +12,8 @@ import type { RunStatus, LegStatus, BrokerOrderStatus } from '@/types'
 // ── Run status badge ─────────────────────────────────────────────────────
 
 const RUN_STATUS_STYLES: Record<RunStatus, string> = {
+  SCHEDULED:                    'bg-indigo-950 text-indigo-300 border border-indigo-800',
+  ENTRY_IN_PROGRESS:            'bg-sky-950 text-sky-300 border border-sky-800',
   AWAITING_ENTRY:               'bg-slate-800 text-slate-300 border border-slate-700',
   ACTIVE:                       'bg-green-950 text-green-300 border border-green-800',
   SQUARING_OFF:                 'bg-yellow-950 text-yellow-300 border border-yellow-800',
@@ -22,6 +24,8 @@ const RUN_STATUS_STYLES: Record<RunStatus, string> = {
 }
 
 const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+  SCHEDULED:                    'Scheduled',
+  ENTRY_IN_PROGRESS:            'Entering',
   AWAITING_ENTRY:               'Awaiting Entry',
   ACTIVE:                       'Active',
   SQUARING_OFF:                 'Squaring Off',

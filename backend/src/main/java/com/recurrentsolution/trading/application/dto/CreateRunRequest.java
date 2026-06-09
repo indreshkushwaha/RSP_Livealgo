@@ -1,41 +1,69 @@
 package com.recurrentsolution.trading.application.dto;
 
+import com.recurrentsolution.trading.shared.exception.InvalidRequestException;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
  * CreateRunRequest — inbound DTO for creating a new Run.
- *
- * <h2>Why a DTO and not the Run domain object directly?</h2>
- * The REST controller receives JSON. The domain's {@link com.recurrentsolution.trading.domain.run.Run}
- * object is not JSON-serialisable (no public setters, complex construction).
- * The DTO is a plain data holder — validation annotations live here,
- * not in the domain model.
- *
- * <h2>Why BigDecimal for maxLossLimit?</h2>
- * JSON deserialises numbers as BigDecimal via Jackson when configured.
- * The use case converts this to {@link com.recurrentsolution.trading.domain.common.Money}.
  */
 public record CreateRunRequest(
+        String     strategy,
         String     strategyName,
         String     targetInstrument,
         LocalDate  expiryDate,
         BigDecimal maxLossLimit,
-        int        lotSize,
-        int        quantityPerLot
+        Integer    lotSize,
+        Integer    quantityPerLot
 ) {
-    public CreateRunRequest {
-        if (strategyName == null || strategyName.isBlank())
-            throw new IllegalArgumentException("strategyName must not be blank");
-        if (targetInstrument == null || targetInstrument.isBlank())
-            throw new IllegalArgumentException("targetInstrument must not be blank");
-        if (expiryDate == null)
-            throw new IllegalArgumentException("expiryDate must not be null");
-        if (maxLossLimit == null || maxLossLimit.compareTo(BigDecimal.ZERO) <= 0)
-            throw new IllegalArgumentException("maxLossLimit must be positive");
-        if (lotSize <= 0)
-            throw new IllegalArgumentException("lotSize must be > 0");
-        if (quantityPerLot <= 0)
-            throw new IllegalArgumentException("quantityPerLot must be > 0");
+
+    public String resolvedStrategyName() {
+        String name = strategy != null && !strategy.isBlank() ? strategy : strategyName;
+        if (name == null || name.isBlank()) {
+            throw new InvalidRequestException("strategyName", "must be specified");
+        }
+        if ("PHASE_SPREAD".equalsIgnoreCase(name) || "PhasedSpread".equalsIgnoreCase(name)) {
+            return "PHASE_SPREAD";
+        }
+        return name.strip();
+    }
+
+    public String normalizedTargetInstrument() {
+        if (targetInstrument == null || targetInstrument.isBlank()) {
+            throw new InvalidRequestException("targetInstrument", "must not be blank");
+        }
+        return targetInstrument.strip().toUpperCase();
+    }
+
+    public LocalDate validatedExpiryDate() {
+        if (expiryDate == null) {
+            throw new InvalidRequestException("expiryDate", "must not be null");
+        }
+        if (expiryDate.isBefore(LocalDate.now())) {
+            throw new InvalidRequestException("expiryDate", "must not be in the past");
+        }
+        return expiryDate;
+    }
+
+    public BigDecimal validatedMaxLossLimit() {
+        if (maxLossLimit == null || maxLossLimit.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("maxLossLimit", "must be positive");
+        }
+        return maxLossLimit;
+    }
+
+    public int validatedLotSize() {
+        if (lotSize == null || lotSize <= 0) {
+            throw new InvalidRequestException("lotSize", "must be greater than 0");
+        }
+        return lotSize;
+    }
+
+    public int validatedQuantityPerLot() {
+        if (quantityPerLot == null || quantityPerLot <= 0) {
+            throw new InvalidRequestException("quantityPerLot", "must be greater than 0");
+        }
+        return quantityPerLot;
     }
 }

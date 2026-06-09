@@ -11,7 +11,7 @@ import java.util.UUID;
 /**
  * Prepares immutable configuration snapshots for run creation.
  *
- * <p>Not yet integrated with {@code CreateRunUseCase} — reserved for future wiring.</p>
+ * <p>Used by {@code CreateRunUseCase} to freeze strategy config at run creation time.</p>
  */
 @Service
 public class StrategySnapshotService {

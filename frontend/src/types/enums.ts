@@ -11,6 +11,8 @@
 
 // ── Matches RunStatus.java + V3__create_run.sql CHECK ──────────────────
 export type RunStatus =
+  | 'SCHEDULED'
+  | 'ENTRY_IN_PROGRESS'
   | 'AWAITING_ENTRY'
   | 'ACTIVE'
   | 'SQUARING_OFF'
@@ -72,7 +74,7 @@ export const DAY_OF_WEEK_VALUES: DayOfWeek[] = [
 
 // ── Helper sets for runtime checks (replaces enum .values()) ────────────
 export const RUN_STATUS_VALUES: RunStatus[] = [
-  'AWAITING_ENTRY', 'ACTIVE', 'SQUARING_OFF', 'COMPLETED',
+  'SCHEDULED', 'ENTRY_IN_PROGRESS', 'AWAITING_ENTRY', 'ACTIVE', 'SQUARING_OFF', 'COMPLETED',
   'RECOVERY_PENDING', 'DEGRADED', 'MANUAL_INTERVENTION_REQUIRED',
 ]
 
@@ -95,7 +97,7 @@ export function isRunFailureState(status: RunStatus): boolean {
 }
 
 export function isRunOperational(status: RunStatus): boolean {
-  return status === 'AWAITING_ENTRY' || status === 'ACTIVE' || status === 'SQUARING_OFF'
+  return status === 'SCHEDULED' || status === 'ENTRY_IN_PROGRESS' || status === 'AWAITING_ENTRY' || status === 'ACTIVE' || status === 'SQUARING_OFF'
 }
 
 export function isLegOpen(status: LegStatus): boolean {

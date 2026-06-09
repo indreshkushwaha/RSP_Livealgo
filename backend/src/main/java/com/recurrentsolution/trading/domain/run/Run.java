@@ -3,6 +3,7 @@ package com.recurrentsolution.trading.domain.run;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.strategy.StrategyContext;
+import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.shared.exception.InvalidStateTransitionException;
 
 import java.time.Instant;
@@ -51,6 +52,8 @@ public class Run {
 
     // ── Allowed state transitions (the state machine) ─────────────────────
     private static final Map<RunStatus, Set<RunStatus>> VALID_TRANSITIONS = Map.of(
+        RunStatus.SCHEDULED,                   EnumSet.of(RunStatus.ENTRY_IN_PROGRESS),
+        RunStatus.ENTRY_IN_PROGRESS,           EnumSet.of(RunStatus.ACTIVE, RunStatus.RECOVERY_PENDING),
         RunStatus.AWAITING_ENTRY,              EnumSet.of(RunStatus.ACTIVE),
         RunStatus.ACTIVE,                      EnumSet.of(RunStatus.SQUARING_OFF, RunStatus.RECOVERY_PENDING),
         RunStatus.SQUARING_OFF,                EnumSet.of(RunStatus.COMPLETED, RunStatus.RECOVERY_PENDING),
@@ -70,6 +73,10 @@ public class Run {
     private final Money maxLossLimit;
     private final int   lotSize;
     private final int   quantityPerLot;
+
+    // ── Configuration Snapshots (frozen at creation) ──────────────────────
+    private final UUID configSnapshotId;
+    private final PhaseSpreadConfig configSnapshot;
 
     // ── Mutable state ─────────────────────────────────────────────────────
     private RunStatus status;
@@ -125,7 +132,9 @@ public class Run {
             long version,
             Instant createdAt,
             Instant updatedAt,
-            String createdBy) {
+            String createdBy,
+            UUID configSnapshotId,
+            PhaseSpreadConfig configSnapshot) {
         this.id               = Objects.requireNonNull(id);
         this.strategyName     = Objects.requireNonNull(strategyName);
         this.targetInstrument = Objects.requireNonNull(targetInstrument);
@@ -148,6 +157,8 @@ public class Run {
         this.createdAt        = Objects.requireNonNull(createdAt);
         this.updatedAt        = Objects.requireNonNull(updatedAt);
         this.createdBy        = Objects.requireNonNull(createdBy);
+        this.configSnapshotId = configSnapshotId;
+        this.configSnapshot   = configSnapshot;
     }
 
     // ── Factory: create a brand-new Run ───────────────────────────────────
@@ -187,10 +198,55 @@ public class Run {
             RunStatus.AWAITING_ENTRY,
             Money.ZERO, Money.ZERO, Money.ZERO,
             null, null, null, null, null, null, 0, 0L,
-            now, now, createdBy
+            now, now, createdBy,
+            null, null
         );
         // Record the initial state entry
         run.pendingStateTransitions.add(RunState.initial(run.id, now));
+        return run;
+    }
+
+    /**
+     * Create a new Run in SCHEDULED state.
+     */
+    public static Run createScheduled(
+            String strategyName,
+            String targetInstrument,
+            LocalDate expiryDate,
+            Money maxLossLimit,
+            int lotSize,
+            int quantityPerLot,
+            UUID configSnapshotId,
+            PhaseSpreadConfig configSnapshot,
+            String createdBy) {
+        Objects.requireNonNull(strategyName,     "strategyName must not be null");
+        Objects.requireNonNull(targetInstrument, "targetInstrument must not be null");
+        Objects.requireNonNull(expiryDate,       "expiryDate must not be null");
+        Objects.requireNonNull(maxLossLimit,     "maxLossLimit must not be null");
+        Objects.requireNonNull(createdBy,        "createdBy must not be null");
+        if (!maxLossLimit.isPositive()) {
+            throw new IllegalArgumentException("maxLossLimit must be positive, got: " + maxLossLimit);
+        }
+        if (lotSize <= 0)          throw new IllegalArgumentException("lotSize must be > 0");
+        if (quantityPerLot <= 0)   throw new IllegalArgumentException("quantityPerLot must be > 0");
+
+        Instant now = Instant.now();
+        Run run = new Run(
+            UUID.randomUUID(),
+            strategyName.strip(),
+            targetInstrument.strip().toUpperCase(),
+            expiryDate,
+            maxLossLimit,
+            lotSize,
+            quantityPerLot,
+            RunStatus.SCHEDULED,
+            Money.ZERO, Money.ZERO, Money.ZERO,
+            null, null, null, null, null, null, 0, 0L,
+            now, now, createdBy,
+            configSnapshotId, configSnapshot
+        );
+        // Record the initial state entry
+        run.pendingStateTransitions.add(RunState.initialScheduled(run.id, now));
         return run;
     }
 
@@ -220,13 +276,16 @@ public class Run {
             long version,
             Instant createdAt,
             Instant updatedAt,
-            String createdBy) {
+            String createdBy,
+            UUID configSnapshotId,
+            PhaseSpreadConfig configSnapshot) {
         return new Run(id, strategyName, targetInstrument, expiryDate,
                 maxLossLimit, lotSize, quantityPerLot, status,
                 realisedPnl, unrealisedPnl, totalCharges,
                 entryAt, exitAt, entrySpotPrice, exitSpotPrice,
                 brokerSessionId, failureReason, recoveryAttempts,
-                version, createdAt, updatedAt, createdBy);
+                version, createdAt, updatedAt, createdBy,
+                configSnapshotId, configSnapshot);
     }
 
     // ── Business methods — called by RunOrchestrator only ─────────────────
@@ -439,6 +498,8 @@ public class Run {
     public Instant     createdAt()        { return createdAt;        }
     public Instant     updatedAt()        { return updatedAt;        }
     public String      createdBy()        { return createdBy;        }
+    public UUID        configSnapshotId() { return configSnapshotId; }
+    public PhaseSpreadConfig configSnapshot() { return configSnapshot; }
 
     // ── Object contract ───────────────────────────────────────────────────
 
