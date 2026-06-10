@@ -14,11 +14,11 @@ const SEVERITIES = ['', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'CRITICAL'] as const
 type Severity = (typeof SEVERITIES)[number]
 
 const SEVERITY_STYLES: Record<string, { badge: string; row: string; dot: string }> = {
-  DEBUG:    { badge: 'bg-slate-700 text-slate-300',          row: '',                          dot: 'bg-slate-500'   },
-  INFO:     { badge: 'bg-blue-900/60 text-blue-300',         row: '',                          dot: 'bg-blue-400'    },
-  WARN:     { badge: 'bg-yellow-900/60 text-yellow-300',     row: 'bg-yellow-950/10',          dot: 'bg-yellow-400'  },
-  ERROR:    { badge: 'bg-red-900/60 text-red-300',           row: 'bg-red-950/20',             dot: 'bg-red-500'     },
-  CRITICAL: { badge: 'bg-red-700 text-white font-semibold',  row: 'bg-red-950/40 border-l-2 border-red-500', dot: 'bg-red-600 animate-pulse' },
+  DEBUG:    { badge: 'bg-slate-100 text-slate-600',          row: '',                          dot: 'bg-slate-400'   },
+  INFO:     { badge: 'bg-blue-50 text-blue-700',             row: '',                          dot: 'bg-blue-500'    },
+  WARN:     { badge: 'bg-yellow-50 text-yellow-700',         row: 'bg-yellow-50/50',           dot: 'bg-yellow-500'  },
+  ERROR:    { badge: 'bg-red-50 text-red-700',             row: 'bg-red-50/50',              dot: 'bg-red-500'     },
+  CRITICAL: { badge: 'bg-red-600 text-white font-semibold', row: 'bg-red-50 border-l-2 border-red-500', dot: 'bg-red-600 animate-pulse' },
 }
 
 function SeverityBadge({ severity }: { severity: string }) {
@@ -76,15 +76,15 @@ export default function LogsPage() {
       {/* ── Header ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg sm:text-xl font-semibold text-slate-100">Logs</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+          <h1 className="text-lg sm:text-xl font-semibold text-slate-900">Logs</h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
             {isLoading ? 'Loading…' : `${total.toLocaleString()} audit event${total !== 1 ? 's' : ''}`}
           </p>
         </div>
         <button
           onClick={() => refetch()}
           disabled={isFetching}
-          className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors disabled:opacity-50"
+          className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-50"
           aria-label="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
@@ -102,7 +102,7 @@ export default function LogsPage() {
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                 severity === s
                   ? 'bg-brand-600 text-white'
-                  : 'bg-slate-800 text-slate-400 hover:text-slate-100 hover:bg-slate-700'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
               }`}
             >
               {s || 'All'}
@@ -120,12 +120,12 @@ export default function LogsPage() {
               onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               placeholder="Search message, event type, source…"
-              className="w-full pl-8 pr-8 py-1.5 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+              className="w-full pl-8 pr-8 py-1.5 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
             />
             {searchInput && (
               <button
                 onClick={handleClearSearch}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -133,7 +133,7 @@ export default function LogsPage() {
           </div>
           <button
             onClick={handleSearch}
-            className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors flex-shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-medium transition-colors flex-shrink-0"
           >
             Search
           </button>
@@ -149,7 +149,7 @@ export default function LogsPage() {
             title="Failed to load logs"
             description="Ensure the backend is running and try refreshing."
             action={
-              <button onClick={() => refetch()} className="text-xs text-brand-400 hover:text-brand-300">
+              <button onClick={() => refetch()} className="text-xs text-brand-600 hover:text-brand-500">
                 Retry
               </button>
             }
@@ -163,7 +163,7 @@ export default function LogsPage() {
               (search || severity) ? (
                 <button
                   onClick={() => { handleClearSearch(); setSeverity('') }}
-                  className="text-xs text-brand-400 hover:text-brand-300"
+                  className="text-xs text-brand-600 hover:text-brand-500"
                 >
                   Clear filters
                 </button>
@@ -171,7 +171,7 @@ export default function LogsPage() {
             }
           />
         ) : (
-          <div className="divide-y divide-slate-800/60">
+          <div className="divide-y divide-slate-200/60">
             {data.content.map((event: AuditEvent) => (
               <LogRow
                 key={event.id}
@@ -195,7 +195,7 @@ export default function LogsPage() {
             <button
               onClick={() => setPage((p) => Math.max(0, p - 1))}
               disabled={page === 0 || isFetching}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
               aria-label="Previous page"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -213,7 +213,7 @@ export default function LogsPage() {
                     className={`w-7 h-7 rounded-lg text-xs font-medium transition-colors ${
                       p === page
                         ? 'bg-brand-600 text-white'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                     }`}
                   >
                     {(p as number) + 1}
@@ -225,7 +225,7 @@ export default function LogsPage() {
             <button
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
               disabled={page >= totalPages - 1 || isFetching}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
               aria-label="Next page"
             >
               <ChevronRight className="w-4 h-4" />
@@ -254,7 +254,7 @@ function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {
       {/* ── Main row ─────────────────────────────────────────── */}
       <button
         onClick={onToggle}
-        className="w-full text-left px-3 sm:px-4 py-2.5 hover:bg-slate-800/40 transition-colors"
+        className="w-full text-left px-3 sm:px-4 py-2.5 hover:bg-slate-100/40 transition-colors"
       >
         <div className="flex items-start gap-2 sm:gap-3 min-w-0">
           {/* Severity dot */}
@@ -271,7 +271,7 @@ function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {
           </span>
 
           {/* Message */}
-          <span className={`text-sm text-slate-200 flex-1 min-w-0 text-left leading-snug ${expanded ? '' : 'truncate'}`}>
+          <span className={`text-sm text-slate-800 flex-1 min-w-0 text-left leading-snug ${expanded ? '' : 'truncate'}`}>
             {event.message}
           </span>
 
@@ -287,7 +287,7 @@ function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {
 
       {/* ── Expanded detail panel ─────────────────────────────── */}
       {expanded && (
-        <div className="px-4 sm:px-6 pb-3 pt-1 space-y-2 border-t border-slate-800/60">
+        <div className="px-4 sm:px-6 pb-3 pt-1 space-y-2 border-t border-slate-200/60">
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
             <Detail label="Event Type" value={event.eventType} mono />
             <Detail label="Source"     value={event.source}    mono />
@@ -298,7 +298,7 @@ function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {
                 <dd>
                   <button
                     onClick={(e) => { e.stopPropagation(); onRunClick?.() }}
-                    className="text-brand-400 hover:text-brand-300 font-mono transition-colors"
+                    className="text-brand-600 hover:text-brand-500 font-mono transition-colors"
                   >
                     {event.runId.slice(0, 8)}… →
                   </button>
@@ -310,7 +310,7 @@ function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {
           {event.eventData && (
             <div>
               <p className="text-xs text-slate-500 mb-1">Event Data</p>
-              <pre className="text-xs font-mono text-slate-300 bg-slate-900 border border-slate-800 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
+              <pre className="text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
                 {formatEventData(event.eventData)}
               </pre>
             </div>
@@ -325,7 +325,7 @@ function Detail({ label, value, mono }: { label: string; value: string; mono?: b
   return (
     <div>
       <dt className="text-slate-500 mb-0.5">{label}</dt>
-      <dd className={`text-slate-300 break-all ${mono ? 'font-mono' : ''}`}>{value || '—'}</dd>
+      <dd className={`text-slate-700 break-all ${mono ? 'font-mono' : ''}`}>{value || '—'}</dd>
     </div>
   )
 }

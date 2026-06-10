@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Activity } from 'lucide-react'
 import { Card } from '@/components/common/Card'
@@ -5,8 +6,12 @@ import { RunStatusBadge, LegStatusBadge } from '@/components/common/Badge'
 import { PnlDisplay } from '@/components/common/PnlDisplay'
 import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
-import { useRun, useRunLegs } from '@/hooks/useRuns'
+import { useRun, useRunLegs, useForceCompleteRun } from '@/hooks/useRuns'
+import { useAuthStore } from '@/store/authStore'
+import { useUiStore } from '@/store/uiStore'
 import { useRunSnapshot } from '@/store/wsStore'
+import { isRunOperational, isRunTerminal } from '@/types/enums'
+import type { ApiError } from '@/types'
 import { formatDateTime, formatPrice } from '@/utils/format'
 
 /**
@@ -29,6 +34,39 @@ export default function RunDetailPage() {
   const { data: run, isLoading, isError } = useRun(id!)
   const { data: legs = [] } = useRunLegs(id!)
   const snapshot = useRunSnapshot(id!)
+  const forceCompleteMutation = useForceCompleteRun()
+  const user = useAuthStore((s) => s.user)
+  const openConfirmDialog = useUiStore((s) => s.openConfirmDialog)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const handleForceComplete = () => {
+    if (!run || !user) return
+
+    const hasOpenPositions = isRunOperational(run.status) && legs.length > 0
+    const message = hasOpenPositions
+      ? 'This will stop monitoring this run and mark it completed.\n\nOpen broker positions will NOT be closed automatically — close them manually in Kite if needed.'
+      : 'This will stop monitoring this run and mark it completed. This action cannot be undone.'
+
+    openConfirmDialog({
+      title: 'Mark run as completed?',
+      message,
+      confirmLabel: 'Mark Completed',
+      variant: 'danger',
+      onConfirm: async () => {
+        setActionError(null)
+        try {
+          await forceCompleteMutation.mutateAsync({
+            runId: run.id,
+            initiatedBy: user.email,
+            reason: 'Manual force-complete from UI',
+          })
+        } catch (err) {
+          const apiError = err as ApiError
+          setActionError(apiError.detail ?? 'Failed to mark run as completed')
+        }
+      },
+    })
+  }
 
   if (isLoading) return <Spinner centered />
 
@@ -40,7 +78,7 @@ export default function RunDetailPage() {
         action={
           <button
             onClick={() => navigate('/runs')}
-            className="text-sm text-brand-400 hover:text-brand-300"
+            className="text-sm text-brand-600 hover:text-brand-500"
           >
             Back to Runs
           </button>
@@ -61,14 +99,14 @@ export default function RunDetailPage() {
       <div className="flex items-center gap-3">
         <button
           onClick={() => navigate('/runs')}
-          className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
+          className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           aria-label="Back to runs"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-lg font-semibold text-slate-100">
+            <h1 className="text-lg font-semibold text-slate-900">
               {run.targetInstrument}
             </h1>
             <RunStatusBadge status={run.status} />
@@ -76,7 +114,20 @@ export default function RunDetailPage() {
           <p className="text-xs text-slate-500 mt-0.5">
             {run.strategyName} · Expiry {run.expiryDate}
           </p>
+          {actionError && (
+            <p className="text-xs text-red-600 mt-1">{actionError}</p>
+          )}
         </div>
+        {!isRunTerminal(run.status) && (
+          <button
+            type="button"
+            onClick={handleForceComplete}
+            disabled={forceCompleteMutation.isPending || !user}
+            className="shrink-0 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {forceCompleteMutation.isPending ? 'Completing…' : 'Mark Completed'}
+          </button>
+        )}
       </div>
 
       {/* ── P&L summary cards ────────────────────────────────────── */}
@@ -110,7 +161,7 @@ export default function RunDetailPage() {
         ) : (
           <>
             {/* Mobile: stacked cards */}
-            <div className="divide-y divide-slate-800 md:hidden">
+            <div className="divide-y divide-slate-200 md:hidden">
               {legs.map((leg) => {
                 const snapshotLeg = snapshot?.legs.find((l) => l.legId === leg.id)
                 const ltp = snapshotLeg?.ltp
@@ -118,7 +169,7 @@ export default function RunDetailPage() {
                   <div key={leg.id} className="px-4 py-3">
                     <div className="flex items-center justify-between">
                       <div>
-                        <span className="text-sm font-mono text-slate-100">{leg.tradingSymbol}</span>
+                        <span className="text-sm font-mono text-slate-900">{leg.tradingSymbol}</span>
                         <span className="ml-2 text-xs text-slate-500">{leg.optionType} · {leg.side}</span>
                       </div>
                       <LegStatusBadge status={leg.status} />
@@ -126,11 +177,11 @@ export default function RunDetailPage() {
                     <div className="grid grid-cols-3 gap-2 mt-2 text-xs">
                       <div>
                         <p className="text-slate-500">Entry</p>
-                        <p className="text-slate-200 font-mono">{formatPrice(leg.entryPrice)}</p>
+                        <p className="text-slate-800 font-mono">{formatPrice(leg.entryPrice)}</p>
                       </div>
                       <div>
                         <p className="text-slate-500">LTP</p>
-                        <p className="text-slate-200 font-mono">{formatPrice(ltp)}</p>
+                        <p className="text-slate-800 font-mono">{formatPrice(ltp)}</p>
                       </div>
                       <div>
                         <p className="text-slate-500">P&L</p>
@@ -146,7 +197,7 @@ export default function RunDetailPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800">
+                  <tr className="border-b border-slate-200">
                     {['Symbol', 'Type', 'Side', 'Qty', 'Entry', 'LTP', 'P&L', 'Status'].map((h) => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wide">
                         {h}
@@ -154,15 +205,15 @@ export default function RunDetailPage() {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {legs.map((leg) => {
                     const snapshotLeg = snapshot?.legs.find((l) => l.legId === leg.id)
                     return (
                       <tr key={leg.id}>
-                        <td className="px-4 py-3 font-mono text-slate-100">{leg.tradingSymbol}</td>
-                        <td className="px-4 py-3 text-slate-400">{leg.optionType}</td>
-                        <td className="px-4 py-3 text-slate-400">{leg.side}</td>
-                        <td className="px-4 py-3 font-mono text-slate-400">{Math.abs(leg.quantity)}</td>
+                        <td className="px-4 py-3 font-mono text-slate-900">{leg.tradingSymbol}</td>
+                        <td className="px-4 py-3 text-slate-600">{leg.optionType}</td>
+                        <td className="px-4 py-3 text-slate-600">{leg.side}</td>
+                        <td className="px-4 py-3 font-mono text-slate-600">{Math.abs(leg.quantity)}</td>
                         <td className="px-4 py-3 font-mono">{formatPrice(leg.entryPrice)}</td>
                         <td className="px-4 py-3 font-mono">{formatPrice(snapshotLeg?.ltp)}</td>
                         <td className="px-4 py-3">
@@ -194,7 +245,7 @@ export default function RunDetailPage() {
             ].map(({ label, value }) => (
               <div key={label}>
                 <dt className="text-xs text-slate-500">{label}</dt>
-                <dd className="text-slate-200 font-mono mt-0.5 text-xs sm:text-sm">{value}</dd>
+                <dd className="text-slate-800 font-mono mt-0.5 text-xs sm:text-sm">{value}</dd>
               </div>
             ))}
           </dl>

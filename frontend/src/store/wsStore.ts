@@ -63,7 +63,9 @@ export const useWsStore = create<WsState>((set, get) => ({
         client.subscribe('/topic/dashboard', (message: IMessage) => {
           try {
             const snapshot = parseDashboardSnapshot(message.body)
-            set({ dashboardSnapshot: snapshot })
+            const updatedRunSnapshots = new Map(get().runSnapshots)
+            snapshot.runs?.forEach((run) => updatedRunSnapshots.set(run.runId, run))
+            set({ dashboardSnapshot: snapshot, runSnapshots: updatedRunSnapshots })
           } catch {
             set({ status: 'error', lastError: 'Failed to parse dashboard snapshot' })
           }

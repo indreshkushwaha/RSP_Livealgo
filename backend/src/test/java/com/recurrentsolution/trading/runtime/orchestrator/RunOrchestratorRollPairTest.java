@@ -1,6 +1,7 @@
 package com.recurrentsolution.trading.runtime.orchestrator;
 
 import com.recurrentsolution.trading.application.port.*;
+import com.recurrentsolution.trading.application.service.BrokerOrderUpdateResolver;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.leg.Leg;
@@ -52,12 +53,14 @@ class RunOrchestratorRollPairTest {
     @Mock private BrokerSessionRepository sessionRepository;
     @Mock private AuditEventRepository auditRepository;
     @Mock private RunStateRepository runStateRepository;
+    @Mock private ScheduledTaskRepository scheduledTaskRepository;
     @Mock private BrokerClient brokerClient;
     @Mock private QuoteCache quoteCache;
     @Mock private TokenSubscriptionRegistry subscriptionRegistry;
     @Mock private StrategyRegistry strategyRegistry;
     @Mock private InstrumentMasterService instrumentMasterService;
     @Mock private StrikeSelectionService strikeSelectionService;
+    @Mock private BrokerOrderUpdateResolver orderUpdateResolver;
 
     private final EnterSpreadEntryPlanner enterSpreadEntryPlanner = new EnterSpreadEntryPlanner();
     private final RollPairEntryPlanner rollPairEntryPlanner = new RollPairEntryPlanner();
@@ -74,10 +77,10 @@ class RunOrchestratorRollPairTest {
         runCache = new RunCache();
         orchestrator = new RunOrchestrator(
                 runRepository, legRepository, optionPairRepository, orderRepository,
-                sessionRepository, auditRepository, runStateRepository, brokerClient,
+                sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
                 instrumentMasterService, strikeSelectionService, enterSpreadEntryPlanner,
-                rollPairEntryPlanner, phaseSpreadContextFactory, runCache
+                rollPairEntryPlanner, phaseSpreadContextFactory, runCache, orderUpdateResolver
         );
 
         runId = UUID.randomUUID();
@@ -162,50 +165,74 @@ class RunOrchestratorRollPairTest {
         RunCache.RunSnapshot snapshot = runCache.get(runId).orElseThrow();
         handleRollPair.invoke(orchestrator, snapshot, new RollPairAction(rollPairType));
 
+        when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
+
         List<BrokerOrder> exitOrders = savedOrders.values().stream()
                 .filter(BrokerOrder::isExitOrder)
                 .filter(o -> snapshot.legs().stream()
                         .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == legType))
                 .toList();
+        assertThat(exitOrders).hasSize(1);
+
+        BrokerOrder shortExit = exitOrders.get(0);
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+        processOrderUpdate.invoke(orchestrator, fillEvent(shortExit), shortExit.id());
+
+        exitOrders = savedOrders.values().stream()
+                .filter(BrokerOrder::isExitOrder)
+                .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
+                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == legType))
+                .toList();
         assertThat(exitOrders).hasSize(2);
 
-        when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
+        BrokerOrder longExit = exitOrders.stream()
+                .filter(o -> !o.id().equals(shortExit.id()))
+                .findFirst().orElseThrow();
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        processOrderUpdate.invoke(orchestrator, fillEvent(longExit), longExit.id());
 
-        for (BrokerOrder exitOrder : exitOrders) {
-            when(legRepository.findByRunIdOrderByLegNumber(runId))
-                    .thenReturn(runCache.get(runId).orElseThrow().legs());
-            when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
-            processOrderUpdate.invoke(orchestrator, fillEvent(exitOrder), exitOrder.id());
-        }
+        List<BrokerOrder> entryOrders = placedEntryOrdersForType(savedOrders, legType);
+        assertThat(entryOrders).hasSize(1);
 
-        List<BrokerOrder> entryOrders = savedOrders.values().stream()
-                .filter(BrokerOrder::isEntryOrder)
-                .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
-                        .anyMatch(l -> l.id().equals(o.legId())
-                                && l.optionType() == legType
-                                && l.status() == LegStatus.ENTRY_ORDERED))
-                .toList();
+        BrokerOrder longEntry = entryOrders.get(0);
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        processOrderUpdate.invoke(orchestrator, fillEvent(longEntry), longEntry.id());
+
+        entryOrders = placedEntryOrdersForType(savedOrders, legType);
         assertThat(entryOrders).hasSize(2);
 
-        for (BrokerOrder entryOrder : entryOrders) {
-            when(legRepository.findByRunIdOrderByLegNumber(runId))
-                    .thenReturn(runCache.get(runId).orElseThrow().legs());
-            when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
-            processOrderUpdate.invoke(orchestrator, fillEvent(entryOrder), entryOrder.id());
-        }
+        BrokerOrder shortEntry = entryOrders.stream()
+                .filter(o -> !o.id().equals(longEntry.id()))
+                .findFirst().orElseThrow();
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        processOrderUpdate.invoke(orchestrator, fillEvent(shortEntry), shortEntry.id());
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Set<Instrument>> captor = ArgumentCaptor.forClass(Set.class);
         verify(subscriptionRegistry, atLeastOnce()).register(eq(runId), captor.capture());
         Set<Instrument> lastSubscription = captor.getAllValues().get(captor.getAllValues().size() - 1);
-        assertThat(lastSubscription).hasSize(2);
+        assertThat(lastSubscription).hasSize(4);
         assertThat(lastSubscription.stream().anyMatch(i -> i.token() == newShortToken)).isTrue();
+    }
+
+    private List<BrokerOrder> placedEntryOrdersForType(Map<UUID, BrokerOrder> savedOrders, OptionType legType) {
+        return savedOrders.values().stream()
+                .filter(BrokerOrder::isEntryOrder)
+                .filter(o -> o.brokerOrderId() != null)
+                .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
+                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == legType))
+                .toList();
     }
 
     private OrderUpdateEvent fillEvent(BrokerOrder order) {
         return new OrderUpdateEvent(
                 order.brokerOrderId(), "COMPLETE", order.quantity(), "55.00",
-                null, order.instrument().tradingSymbol(), Instant.now()
+                null, order.instrument().tradingSymbol(), Instant.now(), null
         );
     }
 

@@ -1,6 +1,7 @@
 package com.recurrentsolution.trading.runtime.orchestrator;
 
 import com.recurrentsolution.trading.domain.strategy.Strategy;
+import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -66,6 +67,13 @@ public class StrategyRegistry {
     }
 
     /**
+     * Normalizes legacy or UI-facing strategy aliases to the registered canonical name.
+     */
+    public String resolveName(String name) {
+        return StrategyNames.resolve(name);
+    }
+
+    /**
      * Look up a strategy by name.
      *
      * @param name the strategy name (matches {@link Strategy#name()})
@@ -73,7 +81,8 @@ public class StrategyRegistry {
      * @throws IllegalArgumentException if no strategy is registered with that name
      */
     public Strategy find(String name) {
-        Strategy s = strategies.get(name);
+        String resolved = resolveName(name);
+        Strategy s = strategies.get(resolved);
         if (s == null) {
             throw new IllegalArgumentException(
                 "No strategy registered with name '" + name + "'. Available: " + strategies.keySet()
@@ -87,7 +96,7 @@ public class StrategyRegistry {
      * Used by {@code CreateRunUseCase} to validate the {@code strategy_name} on creation.
      */
     public boolean exists(String name) {
-        return strategies.containsKey(name);
+        return strategies.containsKey(resolveName(name));
     }
 
     /** Returns all registered strategy names. Useful for the UI dropdown. */

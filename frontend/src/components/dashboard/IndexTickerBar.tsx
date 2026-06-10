@@ -30,20 +30,20 @@ export default function IndexTickerBar() {
         {indices.map((index) => (
           <div
             key={index.tradingSymbol}
-            className="flex-shrink-0 w-44 sm:w-auto rounded-xl border border-slate-800 bg-surface-900/80 px-4 py-3"
+            className="flex-shrink-0 w-44 sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wide truncate">
+              <p className="text-xs font-medium text-slate-600 uppercase tracking-wide truncate">
                 {index.label}
               </p>
               {isRecent(index.receivedAt) && (
                 <span className="flex items-center gap-1 flex-shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-                  <span className="text-[10px] text-green-400/80">Live</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                  <span className="text-[10px] text-green-600/80">Live</span>
                 </span>
               )}
             </div>
-            <p className="mt-1 text-lg font-mono font-semibold text-slate-100 tabular-nums">
+            <p className="mt-1 text-lg font-mono font-semibold text-slate-900 tabular-nums">
               {formatPrice(index.ltp)}
             </p>
           </div>

@@ -1,6 +1,7 @@
 package com.recurrentsolution.trading.runtime.orchestrator;
 
 import com.recurrentsolution.trading.application.port.*;
+import com.recurrentsolution.trading.application.service.BrokerOrderUpdateResolver;
 import com.recurrentsolution.trading.domain.common.BrokerName;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
@@ -54,12 +55,14 @@ class RunOrchestratorScheduledEntryTest {
     @Mock private BrokerSessionRepository sessionRepository;
     @Mock private AuditEventRepository auditRepository;
     @Mock private RunStateRepository runStateRepository;
+    @Mock private ScheduledTaskRepository scheduledTaskRepository;
     @Mock private BrokerClient brokerClient;
     @Mock private QuoteCache quoteCache;
     @Mock private TokenSubscriptionRegistry subscriptionRegistry;
     @Mock private StrategyRegistry strategyRegistry;
     @Mock private InstrumentMasterService instrumentMasterService;
     @Mock private StrikeSelectionService strikeSelectionService;
+    @Mock private BrokerOrderUpdateResolver orderUpdateResolver;
 
     private final EnterSpreadEntryPlanner enterSpreadEntryPlanner = new EnterSpreadEntryPlanner();
     private final RollPairEntryPlanner rollPairEntryPlanner = new RollPairEntryPlanner();
@@ -76,10 +79,10 @@ class RunOrchestratorScheduledEntryTest {
         runCache = new RunCache();
         orchestrator = new RunOrchestrator(
                 runRepository, legRepository, optionPairRepository, orderRepository,
-                sessionRepository, auditRepository, runStateRepository, brokerClient,
+                sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
                 instrumentMasterService, strikeSelectionService, enterSpreadEntryPlanner,
-                rollPairEntryPlanner, phaseSpreadContextFactory, runCache
+                rollPairEntryPlanner, phaseSpreadContextFactory, runCache, orderUpdateResolver
         );
 
         LocalDate expiry = LocalDate.of(2026, 6, 12);
@@ -107,7 +110,11 @@ class RunOrchestratorScheduledEntryTest {
         ));
         when(instrumentMasterService.loadSensexOptions(run.expiryDate())).thenReturn(List.of());
         when(strikeSelectionService.selectSpread(any(), anyList())).thenReturn(selection);
-        when(runRepository.save(any(Run.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(runRepository.save(any(Run.class))).thenAnswer(inv -> {
+            Run saved = inv.getArgument(0);
+            saved.acknowledgePersistedVersion(saved.version() + 1);
+            return saved;
+        });
         when(legRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(optionPairRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(brokerClient.placeOrder(any())).thenReturn("broker-order-1");
@@ -116,14 +123,15 @@ class RunOrchestratorScheduledEntryTest {
                 UUID.randomUUID(), runId, TaskType.ENTRY, Instant.now()));
 
         assertThat(run.status()).isEqualTo(RunStatus.ENTRY_IN_PROGRESS);
+        verify(runRepository, times(1)).save(any(Run.class));
         verify(optionPairRepository).saveAll(argThat(pairs -> pairs.size() == 2));
         verify(legRepository).saveAll(argThat(legs -> legs.size() == 4));
-        verify(brokerClient, times(4)).placeOrder(any());
+        verify(brokerClient, times(1)).placeOrder(any());
         verify(subscriptionRegistry, never()).register(eq(runId), anySet());
     }
 
     @Test
-    @DisplayName("transitions to ACTIVE and subscribes short legs only after all four entry fills")
+    @DisplayName("transitions to ACTIVE and subscribes all legs after all four entry fills")
     void activeAfterAllEntryFills() throws Exception {
         run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "test");
         EnterSpreadEntryPlanner.Plan plan = enterSpreadEntryPlanner.plan(run, buildSelection(run.expiryDate()));
@@ -172,11 +180,8 @@ class RunOrchestratorScheduledEntryTest {
         ArgumentCaptor<Set<Instrument>> captor = ArgumentCaptor.forClass(Set.class);
         verify(subscriptionRegistry).register(eq(runId), captor.capture());
         Set<Instrument> subscribed = captor.getValue();
-        assertThat(subscribed).hasSize(2);
-        assertThat(legs.stream()
-                .filter(l -> l.pairRole() == PairRole.SHORT)
-                .map(Leg::instrument)
-                .allMatch(subscribed::contains)).isTrue();
+        assertThat(subscribed).hasSize(4);
+        assertThat(legs.stream().map(Leg::instrument).allMatch(subscribed::contains)).isTrue();
     }
 
     @Test
@@ -193,7 +198,7 @@ class RunOrchestratorScheduledEntryTest {
     private OrderUpdateEvent fillEvent(BrokerOrder order) {
         return new OrderUpdateEvent(
                 order.brokerOrderId(), "COMPLETE", order.quantity(), "50.00",
-                null, order.instrument().tradingSymbol(), Instant.now()
+                null, order.instrument().tradingSymbol(), Instant.now(), null
         );
     }
 

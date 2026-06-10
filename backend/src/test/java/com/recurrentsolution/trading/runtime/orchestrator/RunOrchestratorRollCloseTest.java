@@ -1,6 +1,7 @@
 package com.recurrentsolution.trading.runtime.orchestrator;
 
 import com.recurrentsolution.trading.application.port.*;
+import com.recurrentsolution.trading.application.service.BrokerOrderUpdateResolver;
 import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.leg.Leg;
@@ -54,12 +55,14 @@ class RunOrchestratorRollCloseTest {
     @Mock private BrokerSessionRepository sessionRepository;
     @Mock private AuditEventRepository auditRepository;
     @Mock private RunStateRepository runStateRepository;
+    @Mock private ScheduledTaskRepository scheduledTaskRepository;
     @Mock private BrokerClient brokerClient;
     @Mock private QuoteCache quoteCache;
     @Mock private TokenSubscriptionRegistry subscriptionRegistry;
     @Mock private StrategyRegistry strategyRegistry;
     @Mock private InstrumentMasterService instrumentMasterService;
     @Mock private StrikeSelectionService strikeSelectionService;
+    @Mock private BrokerOrderUpdateResolver orderUpdateResolver;
 
     private final EnterSpreadEntryPlanner enterSpreadEntryPlanner = new EnterSpreadEntryPlanner();
     private final RollPairEntryPlanner rollPairEntryPlanner = new RollPairEntryPlanner();
@@ -75,10 +78,10 @@ class RunOrchestratorRollCloseTest {
         runCache = new RunCache();
         orchestrator = new RunOrchestrator(
                 runRepository, legRepository, optionPairRepository, orderRepository,
-                sessionRepository, auditRepository, runStateRepository, brokerClient,
+                sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
                 instrumentMasterService, strikeSelectionService, enterSpreadEntryPlanner,
-                rollPairEntryPlanner, phaseSpreadContextFactory, runCache
+                rollPairEntryPlanner, phaseSpreadContextFactory, runCache, orderUpdateResolver
         );
 
         runId = UUID.randomUUID();
@@ -133,20 +136,34 @@ class RunOrchestratorRollCloseTest {
 
         OptionPair pePair = pairs.stream().filter(p -> p.pairType() == PairType.PE).findFirst().orElseThrow();
 
+        when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
+        when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+
         List<BrokerOrder> peExitOrders = savedOrders.values().stream()
                 .filter(BrokerOrder::isExitOrder)
                 .filter(o -> snapshot.legs().stream()
                         .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == OptionType.PE))
                 .toList();
+        assertThat(peExitOrders).hasSize(1);
 
-        when(orderRepository.findById(any())).thenAnswer(inv -> Optional.ofNullable(savedOrders.get(inv.getArgument(0))));
-        when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+        BrokerOrder shortExit = peExitOrders.get(0);
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        processOrderUpdate.invoke(orchestrator, exitEvent(shortExit), shortExit.id());
 
-        for (BrokerOrder exitOrder : peExitOrders) {
-            when(legRepository.findByRunIdOrderByLegNumber(runId))
-                    .thenReturn(runCache.get(runId).orElseThrow().legs());
-            processOrderUpdate.invoke(orchestrator, exitEvent(exitOrder), exitOrder.id());
-        }
+        peExitOrders = savedOrders.values().stream()
+                .filter(BrokerOrder::isExitOrder)
+                .filter(o -> runCache.get(runId).orElseThrow().legs().stream()
+                        .anyMatch(l -> l.id().equals(o.legId()) && l.optionType() == OptionType.PE))
+                .toList();
+        assertThat(peExitOrders).hasSize(2);
+
+        BrokerOrder longExit = peExitOrders.stream()
+                .filter(o -> !o.id().equals(shortExit.id()))
+                .findFirst().orElseThrow();
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        processOrderUpdate.invoke(orchestrator, exitEvent(longExit), longExit.id());
 
         assertThat(pePair.status()).isEqualTo(PairStatus.FINAL_CLOSED);
 
@@ -154,14 +171,14 @@ class RunOrchestratorRollCloseTest {
         ArgumentCaptor<Set<Instrument>> captor = ArgumentCaptor.forClass(Set.class);
         verify(subscriptionRegistry).register(eq(runId), captor.capture());
         Set<Instrument> remaining = captor.getValue();
-        assertThat(remaining).hasSize(1);
+        assertThat(remaining).hasSize(2);
         assertThat(remaining.stream().anyMatch(i -> i.tradingSymbol().contains("CE"))).isTrue();
     }
 
     private OrderUpdateEvent exitEvent(BrokerOrder order) {
         return new OrderUpdateEvent(
                 order.brokerOrderId(), "COMPLETE", order.quantity(), "50.00",
-                null, order.instrument().tradingSymbol(), Instant.now()
+                null, order.instrument().tradingSymbol(), Instant.now(), null
         );
     }
 

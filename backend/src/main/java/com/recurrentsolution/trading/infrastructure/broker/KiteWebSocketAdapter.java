@@ -161,6 +161,13 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
             return;
         }
 
+        // Drop any stale ticker left from a prior disconnect/reconnect cycle before opening
+        // a new connection — avoids duplicate KiteTicker instances fighting for the session.
+        if (this.ticker != null) {
+            log.info("KiteWebSocketAdapter: tearing down stale ticker before reconnect");
+            disconnect();
+        }
+
         log.info("KiteWebSocketAdapter: connecting to Kite tick feed (apiKey prefix={})",
                 safePrefix(apiKey));
 
@@ -247,7 +254,8 @@ public class KiteWebSocketAdapter implements KiteTickWebSocketPort {
                             order.averagePrice,
                             order.statusMessage,
                             order.tradingSymbol,
-                            Instant.now()
+                            Instant.now(),
+                            order.tag
                     ));
                 } catch (Exception e) {
                     log.error("KiteWebSocketAdapter: failed to publish OrderUpdateEvent for orderId=[{}]: {}",

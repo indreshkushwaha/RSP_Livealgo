@@ -5,11 +5,12 @@ import { useCreateRun } from '@/hooks/useRuns'
 import { useStrategyConfig } from '@/hooks/useStrategyConfig'
 import { useNearestSensexExpiry } from '@/hooks/useMarketData'
 import type { ApiError, CreateRunRequest } from '@/types'
+import { RUN_STRATEGY_NAME } from '@/types/enums'
 import { cn } from '@/utils/cn'
 
 const STRATEGIES = [
-  { label: 'Phase Spread (SENSEX)', value: 'PhasedSpread', instrument: 'SENSEX', qtyPerLot: 20 },
-  { label: 'Short Straddle (NIFTY)', value: 'ShortStraddle', instrument: 'NIFTY', qtyPerLot: 50 },
+  { label: 'Phase Spread (SENSEX)', value: RUN_STRATEGY_NAME.PHASE_SPREAD, instrument: 'SENSEX', qtyPerLot: 20 },
+  { label: 'Short Straddle (NIFTY)', value: RUN_STRATEGY_NAME.SHORT_STRADDLE, instrument: 'NIFTY', qtyPerLot: 50 },
 ] as const
 
 type FormState = {
@@ -71,10 +72,10 @@ function fieldErrorProps(errors: FieldErrors, key: keyof FormState) {
 function Field({ label, hint, error, children }: FieldProps) {
   return (
     <div className="space-y-1">
-      <label className="block text-xs font-medium text-slate-400">{label}</label>
+      <label className="block text-xs font-medium text-slate-600">{label}</label>
       {children}
       {error ? (
-        <p className="text-[11px] text-red-400">{error}</p>
+        <p className="text-[11px] text-red-600">{error}</p>
       ) : hint ? (
         <p className="text-[11px] text-slate-500">{hint}</p>
       ) : null}
@@ -83,7 +84,7 @@ function Field({ label, hint, error, children }: FieldProps) {
 }
 
 const inputClass =
-  'w-full px-3 py-2 rounded-lg bg-slate-900 border text-sm text-slate-100 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
+  'w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
 
 interface CreateRunModalProps {
   open: boolean
@@ -93,7 +94,7 @@ interface CreateRunModalProps {
 
 export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps) {
   const createMutation = useCreateRun()
-  const { data: phaseSpreadConfig } = useStrategyConfig('PHASE_SPREAD')
+  const { data: phaseSpreadConfig } = useStrategyConfig(RUN_STRATEGY_NAME.PHASE_SPREAD)
   const { data: nearestExpiry, isLoading: isExpiryLoading } = useNearestSensexExpiry(open)
 
   const [form, setForm] = useState<FormState>({
@@ -154,7 +155,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
       targetInstrument: strategy.instrument,
       quantityPerLot: String(strategy.qtyPerLot),
       maxLossLimit:
-        strategy.value === 'PhasedSpread' && phaseSpreadConfig
+        strategy.value === RUN_STRATEGY_NAME.PHASE_SPREAD && phaseSpreadConfig
           ? String(phaseSpreadConfig.stoplossAmount)
           : prev.maxLossLimit,
     }))
@@ -191,7 +192,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
   }
 
   const fieldBorder = (key: keyof FormState) =>
-    cn(displayErrors[key] ? 'border-red-600' : 'border-slate-700')
+    cn(displayErrors[key] ? 'border-red-600' : 'border-slate-300')
 
   const hasValidationErrors = Object.keys(liveErrors).length > 0
 
@@ -199,14 +200,14 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
       <button
         type="button"
-        className="absolute inset-0 bg-black/60"
+        className="absolute inset-0 bg-slate-900/40"
         onClick={onClose}
         aria-label="Close"
       />
-      <div className="relative w-full max-w-lg bg-surface-900 border border-slate-700 rounded-xl shadow-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+      <div className="relative w-full max-w-lg bg-white border border-slate-300 rounded-xl shadow-xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">New Run</h2>
+            <h2 className="text-sm font-semibold text-slate-900">New Run</h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Configure run parameters and submit to the backend.
             </p>
@@ -214,7 +215,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>
@@ -244,7 +245,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
             </Field>
             <Field label="Expiry Date" {...(nearestExpiry ? { hint: `${nearestExpiry.daysToExpiry} day(s) to expiry` } : {})} {...fieldErrorProps(displayErrors, 'expiryDate')}>
               {isExpiryLoading ? (
-                <div className={cn(inputClass, 'border-slate-700 flex items-center gap-2')}>
+                <div className={cn(inputClass, 'border-slate-300 flex items-center gap-2')}>
                   <Spinner size="sm" />
                   <span className="text-slate-500 text-xs">Fetching expiry...</span>
                 </div>
@@ -303,7 +304,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
           </p>
 
           {serverError && (
-            <p className="text-sm text-red-400">{serverError}</p>
+            <p className="text-sm text-red-600">{serverError}</p>
           )}
 
           <div className="flex items-center justify-end gap-3 pt-2">
@@ -311,7 +312,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
               type="button"
               onClick={onClose}
               disabled={createMutation.isPending}
-              className="px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 text-sm transition-colors disabled:opacity-40"
+              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm transition-colors disabled:opacity-40"
             >
               Cancel
             </button>

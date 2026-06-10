@@ -12,15 +12,15 @@ import type { RunStatus, LegStatus } from '@/types'
 // ── Run status badge ─────────────────────────────────────────────────────
 
 const RUN_STATUS_STYLES: Record<RunStatus, string> = {
-  SCHEDULED:                    'bg-indigo-950 text-indigo-300 border border-indigo-800',
-  ENTRY_IN_PROGRESS:            'bg-sky-950 text-sky-300 border border-sky-800',
-  AWAITING_ENTRY:               'bg-slate-800 text-slate-300 border border-slate-700',
-  ACTIVE:                       'bg-green-950 text-green-300 border border-green-800',
-  SQUARING_OFF:                 'bg-yellow-950 text-yellow-300 border border-yellow-800',
-  COMPLETED:                    'bg-slate-900 text-slate-500 border border-slate-700',
-  RECOVERY_PENDING:             'bg-orange-950 text-orange-300 border border-orange-800',
-  DEGRADED:                     'bg-red-950 text-red-300 border border-red-800',
-  MANUAL_INTERVENTION_REQUIRED: 'bg-red-900 text-red-200 border border-red-700 animate-pulse',
+  SCHEDULED:                    'bg-indigo-50 text-indigo-700 border border-indigo-200',
+  ENTRY_IN_PROGRESS:            'bg-sky-50 text-sky-700 border border-sky-200',
+  AWAITING_ENTRY:               'bg-slate-100 text-slate-700 border border-slate-200',
+  ACTIVE:                       'bg-green-50 text-green-700 border border-green-200',
+  SQUARING_OFF:                 'bg-yellow-50 text-yellow-700 border border-yellow-200',
+  COMPLETED:                    'bg-slate-100 text-slate-600 border border-slate-200',
+  RECOVERY_PENDING:             'bg-orange-50 text-orange-700 border border-orange-200',
+  DEGRADED:                     'bg-red-50 text-red-700 border border-red-200',
+  MANUAL_INTERVENTION_REQUIRED: 'bg-red-50 text-red-700 border border-red-300 animate-pulse',
 }
 
 const RUN_STATUS_LABELS: Record<RunStatus, string> = {
@@ -55,12 +55,12 @@ export function RunStatusBadge({ status, className }: RunStatusBadgeProps) {
 // ── Leg status badge ─────────────────────────────────────────────────────
 
 const LEG_STATUS_STYLES: Record<LegStatus, string> = {
-  PENDING:       'bg-slate-800 text-slate-400',
-  ENTRY_ORDERED: 'bg-blue-950 text-blue-300',
-  ACTIVE:        'bg-green-950 text-green-300',
-  EXIT_ORDERED:  'bg-yellow-950 text-yellow-300',
-  CLOSED:        'bg-slate-900 text-slate-500',
-  FAILED:        'bg-red-950 text-red-300',
+  PENDING:       'bg-slate-100 text-slate-600',
+  ENTRY_ORDERED: 'bg-blue-50 text-blue-700',
+  ACTIVE:        'bg-green-50 text-green-700',
+  EXIT_ORDERED:  'bg-yellow-50 text-yellow-700',
+  CLOSED:        'bg-slate-100 text-slate-600',
+  FAILED:        'bg-red-50 text-red-700',
 }
 
 interface LegStatusBadgeProps {
@@ -89,11 +89,11 @@ interface BadgeProps {
 }
 
 const BADGE_VARIANTS = {
-  default: 'bg-slate-800 text-slate-300',
-  success: 'bg-green-950 text-green-300',
-  warning: 'bg-yellow-950 text-yellow-300',
-  danger:  'bg-red-950 text-red-300',
-  info:    'bg-blue-950 text-blue-300',
+  default: 'bg-slate-100 text-slate-700',
+  success: 'bg-green-50 text-green-700',
+  warning: 'bg-yellow-50 text-yellow-700',
+  danger:  'bg-red-50 text-red-700',
+  info:    'bg-blue-50 text-blue-700',
 }
 
 export function Badge({ children, variant = 'default', className }: BadgeProps) {

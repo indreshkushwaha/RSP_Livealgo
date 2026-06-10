@@ -113,13 +113,13 @@ export default function OAuthCallbackPage() {
   }, [searchParams, navigate])
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
       <div className="max-w-md w-full text-center space-y-4">
         {error ? (
           <>
-            <XCircle className="w-12 h-12 text-red-400 mx-auto" />
-            <h1 className="text-lg font-semibold text-slate-100">Connection failed</h1>
-            <p className="text-sm text-slate-400">{error}</p>
+            <XCircle className="w-12 h-12 text-red-600 mx-auto" />
+            <h1 className="text-lg font-semibold text-slate-900">Connection failed</h1>
+            <p className="text-sm text-slate-600">{error}</p>
             <Link
               to="/settings"
               className="inline-block mt-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition-colors"
@@ -129,15 +129,15 @@ export default function OAuthCallbackPage() {
           </>
         ) : done ? (
           <>
-            <CheckCircle2 className="w-12 h-12 text-green-400 mx-auto" />
-            <h1 className="text-lg font-semibold text-slate-100">Connected to Zerodha</h1>
-            <p className="text-sm text-slate-400">Redirecting to Settings…</p>
+            <CheckCircle2 className="w-12 h-12 text-green-600 mx-auto" />
+            <h1 className="text-lg font-semibold text-slate-900">Connected to Zerodha</h1>
+            <p className="text-sm text-slate-600">Redirecting to Settings…</p>
           </>
         ) : (
           <>
             <Spinner className="mx-auto" />
-            <h1 className="text-lg font-semibold text-slate-100">Completing Zerodha login…</h1>
-            <p className="text-sm text-slate-400">Exchanging your session token with the backend.</p>
+            <h1 className="text-lg font-semibold text-slate-900">Completing Zerodha login…</h1>
+            <p className="text-sm text-slate-600">Exchanging your session token with the backend.</p>
           </>
         )}
       </div>

@@ -7,7 +7,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Brand palette — dark trading terminal aesthetic
+        // Brand palette — light trading UI
         brand: {
           50:  '#f0fdf4',
           100: '#dcfce7',
@@ -19,9 +19,9 @@ export default {
         surface: {
           50:  '#f8fafc',
           100: '#f1f5f9',
-          800: '#1e293b',
-          900: '#0f172a',
-          950: '#020617',
+          800: '#e2e8f0',
+          900: '#ffffff',
+          950: '#f1f5f9',
         },
         profit: '#22c55e',
         loss:   '#ef4444',
@@ -53,6 +53,4 @@ export default {
     },
   },
   plugins: [],
-  // Dark mode via class (we'll use a dark theme by default for trading)
-  darkMode: 'class',
 }

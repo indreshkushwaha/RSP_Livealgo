@@ -23,14 +23,14 @@ export default function TopNav() {
 
   const isActive = (path: string) =>
     location.pathname.startsWith(path)
-      ? 'text-brand-400 border-b-2 border-brand-400'
-      : 'text-slate-400 hover:text-slate-100'
+      ? 'text-brand-600 border-b-2 border-brand-600'
+      : 'text-slate-600 hover:text-slate-900'
 
   const dotClass =
-    wsStatus === 'connected'  ? 'bg-green-400' :
-    wsStatus === 'connecting' ? 'bg-yellow-400 animate-pulse' :
-    wsStatus === 'error'      ? 'bg-red-400' :
-    'bg-slate-500'
+    wsStatus === 'connected'  ? 'bg-green-500' :
+    wsStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' :
+    wsStatus === 'error'      ? 'bg-red-500' :
+    'bg-slate-400'
 
   const wsLabel =
     wsStatus === 'connected'  ? 'Live' :
@@ -39,16 +39,16 @@ export default function TopNav() {
     'Offline'
 
   return (
-    <header className="sticky top-0 z-50 bg-surface-900 border-b border-slate-800 shadow-lg">
+    <header className="sticky top-0 z-50 bg-white border-b border-slate-200 shadow-sm">
       <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 md:h-16">
 
           {/* Logo */}
           <Link to="/dashboard" className="flex items-center gap-2 touch-target">
-            <Activity className="w-5 h-5 text-brand-400" />
+            <Activity className="w-5 h-5 text-brand-600" />
             <span className="font-semibold text-sm sm:text-base tracking-tight">
-              <span className="text-brand-400">Live</span>
-              <span className="text-slate-100"> Algo</span>
+              <span className="text-brand-600">Live</span>
+              <span className="text-slate-900"> Algo</span>
             </span>
           </Link>
 
@@ -90,14 +90,14 @@ export default function TopNav() {
             </div>
             <Link
               to="/settings"
-              className={`p-1.5 rounded-lg transition-colors touch-target ${isActive('/settings') ? 'text-brand-400 bg-slate-800' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+              className={`p-1.5 rounded-lg transition-colors touch-target ${isActive('/settings') ? 'text-brand-600 bg-slate-100' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'}`}
               aria-label="Settings"
             >
               <Settings className="w-4 h-4" />
             </Link>
             <button
               onClick={handleLogout}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors touch-target"
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors touch-target"
               aria-label="Sign out"
             >
               <LogOut className="w-4 h-4" />

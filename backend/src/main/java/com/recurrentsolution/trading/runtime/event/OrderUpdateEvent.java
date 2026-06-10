@@ -46,6 +46,7 @@ import java.time.Instant;
  * @param statusMessage    rejection reason or status detail; null if order is proceeding normally
  * @param tradingSymbol    the instrument symbol (for logging)
  * @param receivedAt       when this update was received by our application
+ * @param clientTag        Kite order tag (first 20 hex chars of internal order UUID); null if absent
  */
 public record OrderUpdateEvent(
         String  brokerOrderId,
@@ -54,5 +55,6 @@ public record OrderUpdateEvent(
         String  averagePrice,
         String  statusMessage,
         String  tradingSymbol,
-        Instant receivedAt
+        Instant receivedAt,
+        String  clientTag
 ) {}

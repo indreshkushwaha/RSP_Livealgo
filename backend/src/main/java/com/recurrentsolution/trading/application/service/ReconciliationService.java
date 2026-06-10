@@ -4,17 +4,22 @@ import com.recurrentsolution.trading.application.port.AuditEventRepository;
 import com.recurrentsolution.trading.application.port.BrokerClient;
 import com.recurrentsolution.trading.application.port.BrokerOrderRepository;
 import com.recurrentsolution.trading.application.port.BrokerSessionRepository;
+import com.recurrentsolution.trading.application.port.RunRepository;
+import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.order.BrokerOrder;
 import com.recurrentsolution.trading.domain.order.BrokerOrderStatus;
+import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
 import com.recurrentsolution.trading.shared.exception.BrokerException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -85,22 +90,30 @@ public class ReconciliationService {
     );
 
     private final BrokerOrderRepository  brokerOrderRepository;
+    private final RunRepository          runRepository;
     private final BrokerClient           brokerClient;
     private final BrokerSessionRepository sessionRepository;
     private final AuditEventRepository   auditEventRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** Spring proxy — enables @Transactional on applyUpdate() when called from reconcile(). */
     private ReconciliationService self;
 
+    private static final Duration PENDING_PLACEMENT_GRACE = Duration.ofSeconds(5);
+
     public ReconciliationService(
             BrokerOrderRepository brokerOrderRepository,
+            RunRepository runRepository,
             BrokerClient brokerClient,
             BrokerSessionRepository sessionRepository,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            ApplicationEventPublisher eventPublisher) {
         this.brokerOrderRepository = brokerOrderRepository;
+        this.runRepository         = runRepository;
         this.brokerClient          = brokerClient;
         this.sessionRepository     = sessionRepository;
         this.auditEventRepository  = auditEventRepository;
+        this.eventPublisher        = eventPublisher;
     }
 
     /** Called by {@code UseCaseConfig} to inject the Spring-managed proxy. */
@@ -207,9 +220,29 @@ public class ReconciliationService {
 
         persistReconciliationAudit(order, response);
 
+        if (order.isTerminal()) {
+            publishOrderUpdateEvent(order, response);
+        }
+
         log.info("ReconciliationService: order [{}] reconciled to status [{}]",
                 order.brokerOrderId(), order.status());
         return true;
+    }
+
+    private void publishOrderUpdateEvent(BrokerOrder order, BrokerClient.OrderStatusResponse response) {
+        String avgPrice = response.averagePrice() != null
+                ? response.averagePrice().amount().toPlainString()
+                : null;
+        eventPublisher.publishEvent(new OrderUpdateEvent(
+                order.brokerOrderId(),
+                response.status(),
+                response.filledQuantity(),
+                avgPrice,
+                response.rejectionReason(),
+                order.instrument().tradingSymbol(),
+                Instant.now(),
+                null
+        ));
     }
 
     // ── Domain transition logic ──────────────────────────────────────────────
@@ -277,6 +310,14 @@ public class ReconciliationService {
         List<BrokerOrder> stuck = brokerOrderRepository.findByStatusIn(
                 List.of(BrokerOrderStatus.PENDING_PLACEMENT));
         for (BrokerOrder order : stuck) {
+            if (Duration.between(order.createdAt(), Instant.now()).compareTo(PENDING_PLACEMENT_GRACE) < 0) {
+                continue;
+            }
+            if (runRepository.findById(order.runId())
+                    .map(r -> r.status() == RunStatus.COMPLETED)
+                    .orElse(false)) {
+                continue;
+            }
             log.warn("ReconciliationService: order [{}] for run [{}] is stuck in PENDING_PLACEMENT" +
                      " — brokerOrderId is null, cannot query Kite. Manual review required.",
                     order.id(), order.runId());

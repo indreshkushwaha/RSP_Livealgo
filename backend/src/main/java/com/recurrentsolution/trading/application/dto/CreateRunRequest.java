@@ -1,5 +1,6 @@
 package com.recurrentsolution.trading.application.dto;
 
+import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import com.recurrentsolution.trading.shared.exception.InvalidRequestException;
 
 import java.math.BigDecimal;
@@ -23,10 +24,7 @@ public record CreateRunRequest(
         if (name == null || name.isBlank()) {
             throw new InvalidRequestException("strategyName", "must be specified");
         }
-        if ("PHASE_SPREAD".equalsIgnoreCase(name) || "PhasedSpread".equalsIgnoreCase(name)) {
-            return "PHASE_SPREAD";
-        }
-        return name.strip();
+        return StrategyNames.resolve(name);
     }
 
     public String normalizedTargetInstrument() {

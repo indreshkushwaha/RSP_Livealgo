@@ -29,6 +29,12 @@ public interface BrokerOrderRepository {
     Optional<BrokerOrder> findByBrokerOrderId(String brokerOrderId);
 
     /**
+     * Find a BrokerOrder whose internal UUID hex prefix matches the Kite client tag
+     * (first 20 hex chars of {@code id} without dashes).
+     */
+    Optional<BrokerOrder> findByIdHexPrefix(String hexPrefix);
+
+    /**
      * Find all BrokerOrders for a given Run, ordered by placement time ascending.
      * Used by the RunDetailPage API and the reconciliation service.
      */

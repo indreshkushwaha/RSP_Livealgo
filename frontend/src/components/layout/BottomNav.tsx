@@ -11,11 +11,11 @@ import { BarChart2, Activity, ScrollText, Settings } from 'lucide-react'
 export default function BottomNav() {
   const tabClass = ({ isActive }: { isActive: boolean }) =>
     `flex flex-col items-center justify-center gap-0.5 flex-1 py-2 text-xs font-medium transition-colors ${
-      isActive ? 'text-brand-400' : 'text-slate-500 hover:text-slate-300'
+      isActive ? 'text-brand-600' : 'text-slate-500 hover:text-slate-700'
     }`
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-surface-900 border-t border-slate-800 safe-area-inset-bottom">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-slate-200 safe-area-inset-bottom">
       <div className="flex items-center">
         <NavLink to="/dashboard" className={tabClass} end>
           <BarChart2 className="w-5 h-5" />

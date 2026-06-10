@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import TopNav from './TopNav'
 import BottomNav from './BottomNav'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { useWebSocketConnection } from '@/hooks/useWebSocketConnection'
 
 /**
@@ -15,7 +16,7 @@ export default function Layout() {
   useWebSocketConnection()
 
   return (
-    <div className="flex flex-col min-h-screen bg-surface-950">
+    <div className="flex flex-col min-h-screen bg-slate-50">
       {/* Top navigation */}
       <TopNav />
 
@@ -29,6 +30,8 @@ export default function Layout() {
 
       {/* Bottom nav — mobile only (hidden md+) */}
       <BottomNav />
+
+      <ConfirmDialog />
     </div>
   )
 }

@@ -23,10 +23,16 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   listRuns, getRun, getRunLegs, getRunOrders,
-  getRunStateHistory, getRunAuditEvents, squareOffRun, createRun,
+  getRunStateHistory, getRunAuditEvents, squareOffRun, forceCompleteRun, createRun,
   type ListRunsParams,
 } from '@/services/runService'
 import type { CreateRunRequest } from '@/types'
+
+export interface ForceCompleteParams {
+  runId: string
+  initiatedBy: string
+  reason: string
+}
 
 // ── Query keys (exported so tests and mutations can reference them) ──────
 export const runQueryKeys = {
@@ -131,12 +137,33 @@ export function useSquareOffRun() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (runId: string) => squareOffRun(runId),
+    mutationFn: ({ runId, initiatedBy, reason }: ForceCompleteParams) =>
+      squareOffRun(runId, { initiatedBy, reason }),
     onSuccess: (updatedRun) => {
-      // Update the run in cache immediately (optimistic-ish)
       queryClient.setQueryData(runQueryKeys.detail(updatedRun.id), updatedRun)
-      // Invalidate list so the status change appears
       queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
+    },
+  })
+}
+
+/**
+ * Manual force-complete mutation.
+ * Marks the run COMPLETED without placing broker exit orders.
+ */
+export function useForceCompleteRun() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ runId, initiatedBy, reason }: ForceCompleteParams) =>
+      forceCompleteRun(runId, { initiatedBy, reason }),
+    onSuccess: (updatedRun) => {
+      // Orchestrator completes asynchronously; optimistically show terminal state.
+      queryClient.setQueryData(runQueryKeys.detail(updatedRun.id), {
+        ...updatedRun,
+        status: 'COMPLETED',
+      })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.legs(updatedRun.id) })
     },
   })
 }

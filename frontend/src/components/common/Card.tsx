@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
  * Card — surface container used throughout the trading UI.
  *
  * Composes:
- *   <Card>          — outer surface (bg-surface-900 + border)
+ *   <Card>          — outer surface (bg-white + border)
  *   <Card.Header>   — optional title row
  *   <Card.Body>     — padded content area
  *
@@ -20,7 +20,7 @@ interface CardProps {
 
 export function Card({ children, className }: CardProps) {
   return (
-    <div className={cn('bg-surface-900 border border-slate-800 rounded-xl', className)}>
+    <div className={cn('bg-white border border-slate-200 rounded-xl shadow-sm', className)}>
       {children}
     </div>
   )
@@ -36,11 +36,11 @@ interface CardHeaderProps {
 Card.Header = function CardHeader({ title, subtitle, action, className }: CardHeaderProps) {
   return (
     <div className={cn(
-      'flex items-center justify-between px-4 py-3 border-b border-slate-800',
+      'flex items-center justify-between px-4 py-3 border-b border-slate-200',
       className,
     )}>
       <div>
-        <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
+        <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
       </div>
       {action && <div className="flex-shrink-0">{action}</div>}

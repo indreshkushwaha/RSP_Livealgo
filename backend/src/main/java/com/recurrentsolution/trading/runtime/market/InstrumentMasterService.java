@@ -8,10 +8,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Loads and filters SENSEX option contracts from the broker instrument master.
@@ -69,6 +71,18 @@ public class InstrumentMasterService {
         cachedExpiry = expiryDate;
         cachedChain = List.copyOf(chain);
         return cachedChain;
+    }
+
+    private Optional<BigDecimal> resolveStrike(BrokerClient.InstrumentDetail detail) {
+        if (detail.strike() != null && !detail.strike().isBlank()) {
+            try {
+                return Optional.of(new BigDecimal(detail.strike().trim()));
+            } catch (NumberFormatException e) {
+                log.warn("InstrumentMasterService: invalid broker strike '{}' for symbol={}",
+                        detail.strike(), detail.tradingSymbol());
+            }
+        }
+        return OptionStrikeParser.parseStrike(detail.tradingSymbol());
     }
 
     /** Clears the in-memory cache (useful for tests). */

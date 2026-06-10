@@ -14,6 +14,7 @@ import com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException;
 import com.zerodhatech.models.Depth;
 import com.zerodhatech.models.Order;
 import com.zerodhatech.models.OrderParams;
+import com.zerodhatech.models.OrderResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -63,9 +64,9 @@ public class KiteBrokerClient implements BrokerClient {
 
         OrderParams params = toOrderParams(request);
         try {
-            Order order = kite.placeOrder(params, ORDER_VARIETY);
-            log.info("KiteBrokerClient.placeOrder: success brokerOrderId={}", order.orderId);
-            return order.orderId;
+            OrderResponse response = kite.placeOrder(params, ORDER_VARIETY);
+            log.info("KiteBrokerClient.placeOrder: success brokerOrderId={}", response.orderId);
+            return response.orderId;
         } catch (KiteException e) {
             throw new BrokerException(
                 "Order placement rejected by Kite [code=" + e.code + "]: " + e.message,
@@ -212,7 +213,8 @@ public class KiteBrokerClient implements BrokerClient {
                         raw.getName(),
                         raw.getExchange(),
                         expiry,
-                        raw.getInstrument_type()
+                        raw.getInstrument_type(),
+                        raw.getStrike()
                 ));
             }
 
@@ -273,6 +275,11 @@ public class KiteBrokerClient implements BrokerClient {
 
         if (request.orderType() == OrderType.LIMIT && request.limitPrice() != null) {
             params.price = request.limitPrice().amount().doubleValue();
+        }
+
+        if (request.orderType() == OrderType.MARKET || request.orderType() == OrderType.SL_M) {
+            // Required by Kite for API market orders (BFO/NFO/MCX etc.)
+            params.marketProtection = -1;
         }
 
         return params;

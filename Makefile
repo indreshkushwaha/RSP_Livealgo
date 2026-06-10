@@ -182,17 +182,17 @@ full-down:
 .PHONY: install-kite-sdk
 install-kite-sdk:
 	@printf "$(CYAN)==> Installing Kite Connect Java SDK into local Maven repository...$(RESET)\n"
-	@KITE_JAR="/tmp/kiteconnect-3.1.1.jar"; \
+	@KITE_JAR="/tmp/kiteconnect-4.0.0.jar"; \
 	curl -fsSLo "$$KITE_JAR" \
-	  "https://github.com/zerodha/javakiteconnect/releases/download/v3.1.1/kiteconnect.jar" && \
+	  "https://github.com/zerodha/javakiteconnect/releases/download/v4.0.0/kiteconnect.jar" && \
 	mvn install:install-file \
 	  -Dfile="$$KITE_JAR" \
 	  -DgroupId=com.zerodhatech.kiteconnect \
 	  -DartifactId=kiteconnect \
-	  -Dversion=3.1.1 \
+	  -Dversion=4.0.0 \
 	  -Dpackaging=jar \
 	  -q && \
-	printf "$(GREEN)✓ Kite SDK 3.1.1 installed to local Maven repository.$(RESET)\n"
+	printf "$(GREEN)✓ Kite SDK 4.0.0 installed to local Maven repository.$(RESET)\n"
 
 .PHONY: clean
 clean:

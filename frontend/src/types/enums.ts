@@ -55,8 +55,16 @@ export type ProductType = 'MIS' | 'NRML' | 'CNC'
 // ── Matches BrokerName.java + V2 CHECK ──────────────────────────────────
 export type BrokerName = 'ZERODHA'
 
-// ── Matches StrategyType.java ───────────────────────────────────────────
+// ── Matches StrategyType.java + StrategyNames.java (runtime registry) ────
 export type StrategyType = 'PHASE_SPREAD'
+
+/** Canonical names stored in run.strategy_name — must match StrategyNames.java */
+export const RUN_STRATEGY_NAME = {
+  PHASE_SPREAD: 'PHASE_SPREAD',
+  SHORT_STRADDLE: 'ShortStraddle',
+} as const
+
+export type RunStrategyName = typeof RUN_STRATEGY_NAME[keyof typeof RUN_STRATEGY_NAME]
 
 // ── Matches java.time.DayOfWeek (strategy config) ──────────────────────
 export type DayOfWeek =

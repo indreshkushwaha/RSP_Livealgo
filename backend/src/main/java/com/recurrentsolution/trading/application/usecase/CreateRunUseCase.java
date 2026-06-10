@@ -9,6 +9,7 @@ import com.recurrentsolution.trading.application.service.StrategySnapshotService
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.run.Run;
+import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.domain.strategy.config.StrategyType;
 import com.recurrentsolution.trading.runtime.orchestrator.StrategyRegistry;
@@ -23,7 +24,7 @@ import java.util.UUID;
 @Service
 public class CreateRunUseCase {
 
-    private static final String PHASE_SPREAD = "PHASE_SPREAD";
+    private static final String PHASE_SPREAD = StrategyNames.PHASE_SPREAD;
 
     private final RunRepository runRepository;
     private final RunStateRepository runStateRepository;

@@ -370,6 +370,30 @@ public class Run {
     }
 
     /**
+     * Administratively mark the run as completed, bypassing the normal state machine.
+     * Used when a user force-completes a stuck or unwanted run without broker exit orders.
+     */
+    public void forceComplete(Instant at, String initiatedBy, String reason) {
+        Objects.requireNonNull(at, "at must not be null");
+        if (this.status == RunStatus.COMPLETED) {
+            throw new InvalidStateTransitionException(
+                "Run " + id + " is already COMPLETED"
+            );
+        }
+        RunStatus from = this.status;
+        this.status    = RunStatus.COMPLETED;
+        this.exitAt    = at;
+        this.exitSpotPrice = Money.ZERO;
+        this.updatedAt = Instant.now();
+        this.pendingStateTransitions.add(
+            RunState.transition(this.id, from, RunStatus.COMPLETED,
+                "MANUAL_FORCE_COMPLETE",
+                "Force-completed by " + initiatedBy + ": " + reason,
+                totalPnl(), at)
+        );
+    }
+
+    /**
      * Record a recovery attempt. Increments the counter and sets the failure reason.
      */
     public void recordRecoveryAttempt(String reason) {
@@ -495,6 +519,15 @@ public class Run {
     public String      failureReason()    { return failureReason;    }
     public int         recoveryAttempts() { return recoveryAttempts; }
     public long        version()          { return version;          }
+
+    /**
+     * Updates the in-memory optimistic-lock version after a successful DB save.
+     * The orchestrator must call this (via persistence helpers) so subsequent saves
+     * in the same request cycle do not fail with StaleObjectStateException.
+     */
+    public void acknowledgePersistedVersion(long persistedVersion) {
+        this.version = persistedVersion;
+    }
     public Instant     createdAt()        { return createdAt;        }
     public Instant     updatedAt()        { return updatedAt;        }
     public String      createdBy()        { return createdBy;        }

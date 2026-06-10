@@ -8,6 +8,7 @@ import com.recurrentsolution.trading.domain.pair.PairStatus;
 import com.recurrentsolution.trading.domain.pair.PairType;
 import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.strategy.*;
+import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import org.springframework.stereotype.Component;
 
@@ -22,7 +23,7 @@ import java.util.Map;
 @Component
 public class PhaseSpreadStrategy implements Strategy {
 
-    public static final String NAME = "PHASE_SPREAD";
+    public static final String NAME = StrategyNames.PHASE_SPREAD;
 
     @Override
     public String name() {

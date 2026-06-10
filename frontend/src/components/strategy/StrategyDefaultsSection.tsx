@@ -142,10 +142,10 @@ interface FieldProps {
 function Field({ label, hint, error, children }: FieldProps) {
   return (
     <div className="space-y-1">
-      <label className="block text-xs font-medium text-slate-400">{label}</label>
+      <label className="block text-xs font-medium text-slate-600">{label}</label>
       {children}
       {error ? (
-        <p className="text-[11px] text-red-400">{error}</p>
+        <p className="text-[11px] text-red-600">{error}</p>
       ) : hint ? (
         <p className="text-[11px] text-slate-500">{hint}</p>
       ) : null}
@@ -154,10 +154,10 @@ function Field({ label, hint, error, children }: FieldProps) {
 }
 
 const inputClass =
-  'w-full px-3 py-2 rounded-lg bg-slate-900 border text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
+  'w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
 
 const selectClass =
-  'w-full px-3 py-2 rounded-lg bg-slate-900 border text-sm text-slate-100 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
+  'w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500'
 
 /**
  * Settings section for editing PHASE_SPREAD strategy defaults.
@@ -247,7 +247,7 @@ export function StrategyDefaultsSection() {
 
   const fieldBorder = (key: keyof FormState) =>
     cn(
-      displayErrors[key] ? 'border-red-600' : 'border-slate-700',
+      displayErrors[key] ? 'border-red-600' : 'border-slate-300',
     )
 
   return (
@@ -257,7 +257,7 @@ export function StrategyDefaultsSection() {
         subtitle="Your overrides apply to new runs. Existing runs keep their snapshot."
         action={
           isDirty ? (
-            <span className="text-[11px] text-amber-400 font-medium">Unsaved changes</span>
+            <span className="text-[11px] text-amber-600 font-medium">Unsaved changes</span>
           ) : null
         }
       />
@@ -266,10 +266,10 @@ export function StrategyDefaultsSection() {
           <Spinner centered />
         ) : isError ? (
           <div className="text-center space-y-3 py-4">
-            <p className="text-sm text-slate-400">Failed to load strategy configuration.</p>
+            <p className="text-sm text-slate-600">Failed to load strategy configuration.</p>
             <button
               onClick={() => refetch()}
-              className="text-xs text-brand-400 hover:text-brand-300"
+              className="text-xs text-brand-600 hover:text-brand-500"
             >
               Retry
             </button>
@@ -277,7 +277,7 @@ export function StrategyDefaultsSection() {
         ) : form ? (
           <div className="space-y-6">
             <div>
-              <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wide mb-3">
                 Premium & Risk
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -335,7 +335,7 @@ export function StrategyDefaultsSection() {
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wide mb-3">
                 Entry & Exit Schedule
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -343,7 +343,7 @@ export function StrategyDefaultsSection() {
                   <select
                     value={form.entryDay}
                     onChange={(e) => updateField('entryDay', e.target.value as DayOfWeek)}
-                    className={selectClass + ' border-slate-700'}
+                    className={selectClass + ' border-slate-300'}
                   >
                     {DAY_OF_WEEK_VALUES.map((day) => (
                       <option key={day} value={day}>{day}</option>
@@ -362,7 +362,7 @@ export function StrategyDefaultsSection() {
                   <select
                     value={form.exitDay}
                     onChange={(e) => updateField('exitDay', e.target.value as DayOfWeek)}
-                    className={selectClass + ' border-slate-700'}
+                    className={selectClass + ' border-slate-300'}
                   >
                     {DAY_OF_WEEK_VALUES.map((day) => (
                       <option key={day} value={day}>{day}</option>
@@ -381,7 +381,7 @@ export function StrategyDefaultsSection() {
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wide mb-3">
                 Phase Triggers
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -413,10 +413,10 @@ export function StrategyDefaultsSection() {
             </div>
 
             {serverError && (
-              <p className="text-sm text-red-400">{serverError}</p>
+              <p className="text-sm text-red-600">{serverError}</p>
             )}
             {saveSuccess && (
-              <div className="flex items-center gap-2 text-sm text-green-400">
+              <div className="flex items-center gap-2 text-sm text-green-600">
                 <CheckCircle2 className="w-4 h-4" />
                 Configuration saved successfully.
               </div>
@@ -438,7 +438,7 @@ export function StrategyDefaultsSection() {
               <button
                 onClick={handleReset}
                 disabled={!isDirty || updateMutation.isPending}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:text-slate-100 hover:bg-slate-800 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <RotateCcw className="w-4 h-4" />
                 Reset

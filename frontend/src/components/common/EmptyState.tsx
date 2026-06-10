@@ -24,11 +24,11 @@ export function EmptyState({ icon, title, description, action, className }: Empt
       className,
     )}>
       {icon && (
-        <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center mb-4 text-slate-500">
+        <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-4 text-slate-500">
           {icon}
         </div>
       )}
-      <p className="text-sm font-medium text-slate-300">{title}</p>
+      <p className="text-sm font-medium text-slate-700">{title}</p>
       {description && (
         <p className="text-xs text-slate-500 mt-1 max-w-xs">{description}</p>
       )}

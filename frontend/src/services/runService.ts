@@ -72,8 +72,17 @@ export async function createRun(request: CreateRunRequest): Promise<Run> {
 }
 
 /** Trigger manual square-off for a run. */
-export async function squareOffRun(runId: string): Promise<Run> {
-  const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/square-off`)
+export async function squareOffRun(runId: string, body: { initiatedBy: string; reason: string }): Promise<Run> {
+  const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/square-off`, body)
+  return data
+}
+
+/** Administratively mark a run as completed from any non-terminal state. */
+export async function forceCompleteRun(
+  runId: string,
+  body: { initiatedBy: string; reason: string },
+): Promise<Run> {
+  const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/force-complete`, body)
   return data
 }
 

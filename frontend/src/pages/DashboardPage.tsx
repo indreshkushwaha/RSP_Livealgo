@@ -5,7 +5,7 @@ import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { RunStatusBadge } from '@/components/common/Badge'
 import IndexTickerBar from '@/components/dashboard/IndexTickerBar'
-import { useDashboardSnapshot, useWsStatus } from '@/store/wsStore'
+import { useDashboardSnapshot, useWsStatus, useWsStore } from '@/store/wsStore'
 import { useRuns } from '@/hooks/useRuns'
 import { formatDateTime } from '@/utils/format'
 import { useNavigate } from 'react-router-dom'
@@ -21,12 +21,12 @@ import type { Run } from '@/types'
  *
  * Data sources:
  *   - Summary cards: DashboardSnapshot from WebSocket (wsStore)
- *   - Run list: React Query (REST, refreshes every 30s)
- *     Real-time P&L per run will come from RunSnapshot (Phase 20)
+ *   - Run list: React Query for run metadata; per-run P&L from WebSocket runSnapshots (live)
  */
 export default function DashboardPage() {
   const snapshot = useDashboardSnapshot()
   const wsStatus = useWsStatus()
+  const runSnapshots = useWsStore((s) => s.runSnapshots)
   const { data: runsPage, isLoading, isError } = useRuns({ size: 20 })
   const navigate = useNavigate()
 
@@ -36,8 +36,8 @@ export default function DashboardPage() {
       {/* ── Page header ──────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg sm:text-xl font-semibold text-slate-100">Dashboard</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">Live trading overview</p>
+          <h1 className="text-lg sm:text-xl font-semibold text-slate-900">Dashboard</h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-0.5">Live trading overview</p>
         </div>
         <WsStatusPill status={wsStatus} />
       </div>
@@ -58,7 +58,7 @@ export default function DashboardPage() {
         <SummaryCard
           label="Active Runs"
           value={
-            <span className="text-xl font-mono font-bold text-slate-100">
+            <span className="text-xl font-mono font-bold text-slate-900">
               {snapshot?.activeRunCount ?? '—'}
             </span>
           }
@@ -94,16 +94,16 @@ export default function DashboardPage() {
               description="Start a run from the Runs page."
             />
           ) : (
-            <div className="divide-y divide-slate-800">
+            <div className="divide-y divide-slate-200">
               {runsPage.content.map((run: Run) => (
                 <button
                   key={run.id}
                   onClick={() => navigate(`/runs/${run.id}`)}
-                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-800/50 transition-colors text-left"
+                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-100/50 transition-colors text-left"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-slate-100 truncate">
+                      <span className="text-sm font-medium text-slate-900 truncate">
                         {run.targetInstrument}
                       </span>
                       <RunStatusBadge status={run.status} />
@@ -114,7 +114,8 @@ export default function DashboardPage() {
                   </div>
                   <PnlDisplay
                     value={
-                      parseFloat(run.realisedPnl) + parseFloat(run.unrealisedPnl)
+                      runSnapshots.get(run.id)?.totalPnl
+                        ?? (parseFloat(run.realisedPnl) + parseFloat(run.unrealisedPnl))
                     }
                     size="sm"
                   />
@@ -142,7 +143,7 @@ function SummaryCard({ label, value }: { label: string; value: React.ReactNode }
 
 function WsStatusPill({ status }: { status: string }) {
   const dotClass =
-    status === 'connected'    ? 'bg-green-400' :
+    status === 'connected'    ? 'bg-green-500' :
     status === 'connecting'   ? 'bg-yellow-400 animate-pulse' :
     status === 'error'        ? 'bg-red-400' :
     'bg-slate-500'
@@ -156,7 +157,7 @@ function WsStatusPill({ status }: { status: string }) {
   return (
     <div className="flex items-center gap-1.5">
       <span className={`w-2 h-2 rounded-full ${dotClass}`} />
-      <span className="text-xs text-slate-400 hidden sm:inline">{label}</span>
+      <span className="text-xs text-slate-600 hidden sm:inline">{label}</span>
     </div>
   )
 }

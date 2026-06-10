@@ -24,14 +24,18 @@ import java.util.UUID;
 public interface AuditEventRepository {
 
     /**
-     * Append a new audit event. The event is persisted immediately.
-     *
-     * <p>This method must NOT be called inside a broker-interacting transaction.
-     * Audit events should be committed even if the outer business transaction rolls back.
-     * In practice: use a separate {@code @Transactional(propagation = REQUIRES_NEW)}
-     * on the adapter implementation.</p>
+     * Append a new audit event, joining the caller's transaction when one is active.
+     * Use this when the event references rows created or updated in the same transaction
+     * (e.g. {@code RUN_CREATED} immediately after inserting into {@code run}).
      */
     AuditEvent save(AuditEvent auditEvent);
+
+    /**
+     * Append an audit event in a new transaction that commits independently of the caller.
+     * Use when the event must survive an outer transaction rollback and the referenced
+     * {@code run_id} already exists in the database.
+     */
+    AuditEvent saveSurvivingRollback(AuditEvent auditEvent);
 
     /**
      * Find all audit events for a given Run, ordered by event time ascending.

@@ -37,60 +37,60 @@ export default function SignupPage() {
     : null
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
           <div className="flex items-center justify-center gap-2 mb-2">
-            <Activity className="w-6 h-6 text-brand-400" />
-            <span className="text-xl font-semibold text-slate-100">
-              <span className="text-brand-400">Live</span> Algo
+            <Activity className="w-6 h-6 text-brand-600" />
+            <span className="text-xl font-semibold text-slate-900">
+              <span className="text-brand-600">Live</span> Algo
             </span>
           </div>
-          <p className="text-sm text-slate-400">Create your trading account</p>
+          <p className="text-sm text-slate-600">Create your trading account</p>
         </div>
 
         <Card>
           <div className="px-6 py-6 space-y-4">
             <div className="space-y-1.5">
-              <label className="block text-xs text-slate-400" htmlFor="displayName">Display name</label>
+              <label className="block text-xs text-slate-600" htmlFor="displayName">Display name</label>
               <input
                 id="displayName"
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                className="w-full px-3 py-2 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 placeholder="Your name"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs text-slate-400" htmlFor="email">Email</label>
+              <label className="block text-xs text-slate-600" htmlFor="email">Email</label>
               <input
                 id="email"
                 type="email"
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                className="w-full px-3 py-2 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 placeholder="you@example.com"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs text-slate-400" htmlFor="password">Password</label>
+              <label className="block text-xs text-slate-600" htmlFor="password">Password</label>
               <input
                 id="password"
                 type="password"
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                className="w-full px-3 py-2 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 placeholder="At least 6 characters"
               />
             </div>
 
             {errorMessage && (
-              <p className="text-xs text-red-400">{errorMessage}</p>
+              <p className="text-xs text-red-600">{errorMessage}</p>
             )}
 
             <button
@@ -109,7 +109,7 @@ export default function SignupPage() {
 
             <p className="text-center text-xs text-slate-500">
               Already have an account?{' '}
-              <Link to="/login" className="text-brand-400 hover:text-brand-300">
+              <Link to="/login" className="text-brand-600 hover:text-brand-500">
                 Sign in
               </Link>
             </p>

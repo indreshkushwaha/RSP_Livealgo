@@ -29,10 +29,10 @@ export function PnlDisplay({ value, className, size = 'md' }: PnlDisplayProps) {
     : typeof value === 'string' ? parseFloat(value) : value
 
   const colourClass =
-    num === null || isNaN(num) ? 'text-slate-400'
-    : num > 0 ? 'text-green-400'
-    : num < 0 ? 'text-red-400'
-    : 'text-slate-400'
+    num === null || isNaN(num) ? 'text-slate-600'
+    : num > 0 ? 'text-green-600'
+    : num < 0 ? 'text-red-600'
+    : 'text-slate-600'
 
   return (
     <span className={cn(SIZES[size], colourClass, className)}>

@@ -30,8 +30,8 @@ export default function RunsPage() {
       {/* ── Header ───────────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg sm:text-xl font-semibold text-slate-100">Runs</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+          <h1 className="text-lg sm:text-xl font-semibold text-slate-900">Runs</h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
           {data ? `${data.totalElements} total runs` : 'Loading...'}
           </p>
         </div>
@@ -39,7 +39,7 @@ export default function RunsPage() {
           <button
             onClick={() => refetch()}
             disabled={isFetching}
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors disabled:opacity-50"
+            className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-50"
             aria-label="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
@@ -64,7 +64,7 @@ export default function RunsPage() {
             action={
               <button
                 onClick={() => refetch()}
-                className="text-xs text-brand-400 hover:text-brand-300"
+                className="text-xs text-brand-600 hover:text-brand-500"
               >
                 Retry
               </button>
@@ -78,7 +78,7 @@ export default function RunsPage() {
             action={
               <button
                 onClick={() => setCreateModalOpen(true)}
-                className="text-xs text-brand-400 hover:text-brand-300"
+                className="text-xs text-brand-600 hover:text-brand-500"
               >
                 + New Run
               </button>
@@ -87,16 +87,16 @@ export default function RunsPage() {
         ) : (
           <>
             {/* Mobile/tablet: card list */}
-            <div className="divide-y divide-slate-800 md:hidden">
+            <div className="divide-y divide-slate-200 md:hidden">
               {(data?.content ?? []).map((run: Run) => (
                 <button
                   key={run.id}
                   onClick={() => navigate(`/runs/${run.id}`)}
-                  className="w-full px-4 py-3 text-left hover:bg-slate-800/50 transition-colors"
+                  className="w-full px-4 py-3 text-left hover:bg-slate-100/50 transition-colors"
                 >
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-sm font-medium text-slate-100">
+                      <p className="text-sm font-medium text-slate-900">
                         {run.targetInstrument} · {run.strategyName}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -123,7 +123,7 @@ export default function RunsPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800">
+                  <tr className="border-b border-slate-200">
                     {['Instrument', 'Strategy', 'Expiry', 'Status', 'Realised P&L', 'MTM', 'Created'].map((h) => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wide">
                         {h}
@@ -131,16 +131,16 @@ export default function RunsPage() {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {(data?.content ?? []).map((run: Run) => (
                     <tr
                       key={run.id}
                       onClick={() => navigate(`/runs/${run.id}`)}
-                      className="hover:bg-slate-800/50 cursor-pointer transition-colors"
+                      className="hover:bg-slate-100/50 cursor-pointer transition-colors"
                     >
-                      <td className="px-4 py-3 font-medium text-slate-100">{run.targetInstrument}</td>
-                      <td className="px-4 py-3 text-slate-400">{run.strategyName}</td>
-                      <td className="px-4 py-3 text-slate-400 font-mono">{run.expiryDate}</td>
+                      <td className="px-4 py-3 font-medium text-slate-900">{run.targetInstrument}</td>
+                      <td className="px-4 py-3 text-slate-600">{run.strategyName}</td>
+                      <td className="px-4 py-3 text-slate-600 font-mono">{run.expiryDate}</td>
                       <td className="px-4 py-3"><RunStatusBadge status={run.status} /></td>
                       <td className="px-4 py-3"><PnlDisplay value={run.realisedPnl} size="sm" /></td>
                       <td className="px-4 py-3"><PnlDisplay value={run.unrealisedPnl} size="sm" /></td>

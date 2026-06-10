@@ -39,6 +39,14 @@ public class BrokerOrderPersistenceAdapter implements BrokerOrderRepository {
     }
 
     @Override @Transactional(readOnly = true)
+    public Optional<BrokerOrder> findByIdHexPrefix(String hexPrefix) {
+        if (hexPrefix == null || hexPrefix.isBlank()) {
+            return Optional.empty();
+        }
+        return orderRepo.findFirstByIdHexPrefix(hexPrefix.trim()).map(this::toDomain);
+    }
+
+    @Override @Transactional(readOnly = true)
     public List<BrokerOrder> findByRunIdOrderByCreatedAt(UUID runId) {
         return orderRepo.findByRunIdOrderByCreatedAtAsc(runId).stream().map(this::toDomain).toList();
     }

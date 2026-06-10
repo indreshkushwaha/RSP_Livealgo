@@ -15,11 +15,13 @@ import java.util.UUID;
 /**
  * AuditEventPersistenceAdapter — implements the append-only audit log port.
  *
- * <h2>REQUIRES_NEW propagation on save</h2>
- * Audit events must be committed even if the calling transaction rolls back.
- * Example: an order placement fails and rolls back the run state update —
- * the "ORDER_PLACEMENT_FAILED" audit event must still be persisted.
- * {@code Propagation.REQUIRES_NEW} opens a separate transaction for each save.
+ * <h2>Transaction propagation</h2>
+ * {@link #save(AuditEvent)} joins the caller's transaction when one is active.
+ * This is required when the audit row references an entity (e.g. {@code run_id})
+ * created in the same transaction — a separate transaction cannot see uncommitted rows.
+ *
+ * {@link #saveSurvivingRollback(AuditEvent)} uses {@code REQUIRES_NEW} for events that
+ * must persist even if the outer business transaction rolls back.
  */
 @Repository
 public class AuditEventPersistenceAdapter implements AuditEventRepository {
@@ -31,8 +33,14 @@ public class AuditEventPersistenceAdapter implements AuditEventRepository {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public AuditEvent save(AuditEvent event) {
+        return toDomain(auditRepo.save(toEntity(event)));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public AuditEvent saveSurvivingRollback(AuditEvent event) {
         return toDomain(auditRepo.save(toEntity(event)));
     }
 

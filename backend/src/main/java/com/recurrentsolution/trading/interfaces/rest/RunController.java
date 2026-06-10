@@ -5,8 +5,10 @@ import com.recurrentsolution.trading.application.dto.BrokerOrderResponse;
 import com.recurrentsolution.trading.application.dto.CreateRunRequest;
 import com.recurrentsolution.trading.application.dto.LegResponse;
 import com.recurrentsolution.trading.application.dto.RunResponse;
+import com.recurrentsolution.trading.application.dto.ForceCompleteRunRequest;
 import com.recurrentsolution.trading.application.dto.SquareOffRunRequest;
 import com.recurrentsolution.trading.application.usecase.CreateRunUseCase;
+import com.recurrentsolution.trading.application.usecase.ForceCompleteRunUseCase;
 import com.recurrentsolution.trading.application.usecase.RunQueryService;
 import com.recurrentsolution.trading.application.usecase.SquareOffRunUseCase;
 import com.recurrentsolution.trading.infrastructure.security.AuthenticatedUserPrincipal;
@@ -43,17 +45,20 @@ import java.util.UUID;
 @RequestMapping("/v1/runs")
 public class RunController {
 
-    private final CreateRunUseCase   createRunUseCase;
-    private final SquareOffRunUseCase squareOffRunUseCase;
-    private final RunQueryService    runQueryService;
+    private final CreateRunUseCase        createRunUseCase;
+    private final SquareOffRunUseCase     squareOffRunUseCase;
+    private final ForceCompleteRunUseCase forceCompleteRunUseCase;
+    private final RunQueryService         runQueryService;
 
     public RunController(
             CreateRunUseCase createRunUseCase,
             SquareOffRunUseCase squareOffRunUseCase,
+            ForceCompleteRunUseCase forceCompleteRunUseCase,
             RunQueryService runQueryService) {
-        this.createRunUseCase    = createRunUseCase;
-        this.squareOffRunUseCase = squareOffRunUseCase;
-        this.runQueryService     = runQueryService;
+        this.createRunUseCase        = createRunUseCase;
+        this.squareOffRunUseCase     = squareOffRunUseCase;
+        this.forceCompleteRunUseCase = forceCompleteRunUseCase;
+        this.runQueryService         = runQueryService;
     }
 
     /**
@@ -112,6 +117,17 @@ public class RunController {
             @PathVariable UUID id,
             @RequestBody SquareOffRunRequest request) {
         return squareOffRunUseCase.execute(id, request);
+    }
+
+    /**
+     * Administratively mark a run as COMPLETED from any non-terminal state.
+     * Does not place broker exit orders — runtime cleanup is handled asynchronously.
+     */
+    @PostMapping("/{id}/force-complete")
+    public RunResponse forceComplete(
+            @PathVariable UUID id,
+            @RequestBody ForceCompleteRunRequest request) {
+        return forceCompleteRunUseCase.execute(id, request);
     }
 
     /**

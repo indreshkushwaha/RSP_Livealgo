@@ -41,18 +41,18 @@
          REPOSITORIES — third-party deps not on Maven Central
          ================================================================ -->
     <!--
-        NOTE: The Kite Connect Java SDK (com.zerodhatech.kiteconnect:kiteconnect:3.1.1)
+        NOTE: The Kite Connect Java SDK (com.zerodhatech.kiteconnect:kiteconnect:4.0.0)
         is NOT published to Maven Central or JitPack (repo is private).
         It must be installed into the local Maven repository manually before building:
 
-          curl -Lo kiteconnect-3.1.1.jar \
-            https://github.com/zerodha/javakiteconnect/releases/download/v3.1.1/kiteconnect.jar
+          curl -Lo kiteconnect-4.0.0.jar \
+            https://github.com/zerodha/javakiteconnect/releases/download/v4.0.0/kiteconnect.jar
 
           mvn install:install-file \
-            -Dfile=kiteconnect-3.1.1.jar \
+            -Dfile=kiteconnect-4.0.0.jar \
             -DgroupId=com.zerodhatech.kiteconnect \
             -DartifactId=kiteconnect \
-            -Dversion=3.1.1 \
+            -Dversion=4.0.0 \
             -Dpackaging=jar
 
         In CI the Makefile target `make install-kite-sdk` automates this step.
@@ -161,7 +161,7 @@
         <dependency>
             <groupId>com.zerodhatech.kiteconnect</groupId>
             <artifactId>kiteconnect</artifactId>
-            <version>3.1.1</version>
+            <version>4.0.0</version>
         </dependency>
 
         <!-- ── Configuration ── -->

@@ -172,6 +172,16 @@ public record AuditEvent(
         );
     }
 
+    /** A manual force-complete was initiated by a user. */
+    public static AuditEvent manualForceCompleteInitiated(UUID runId, String initiatedBy, String reason) {
+        return event(runId,
+            "MANUAL_FORCE_COMPLETE_INITIATED", "WARN",
+            "Manual force-complete by: " + initiatedBy + " — " + reason,
+            "{\"initiatedBy\":\"" + initiatedBy + "\",\"reason\":\"" + reason + "\"}",
+            "ForceCompleteRunUseCase"
+        );
+    }
+
     /** A recovery attempt was started. */
     public static AuditEvent recoveryStarted(UUID runId, int attemptNumber, String reason) {
         return event(runId,

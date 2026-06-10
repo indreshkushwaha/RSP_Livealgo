@@ -4,6 +4,7 @@ import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.common.Quote;
 import com.recurrentsolution.trading.domain.leg.OptionType;
+import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import com.recurrentsolution.trading.domain.strategy.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,7 +58,7 @@ public class ShortStraddleStrategy implements Strategy {
     private static final Logger log = LoggerFactory.getLogger(ShortStraddleStrategy.class);
 
     /** Name stored in the {@code run.strategy_name} column. MUST be stable across restarts. */
-    public static final String NAME = "ShortStraddle";
+    public static final String NAME = StrategyNames.SHORT_STRADDLE;
 
     /** Profit target: square off when cumulative P&L reaches this fraction of collected premium. */
     private static final BigDecimal PROFIT_TARGET_RATIO = new BigDecimal("0.50");

@@ -151,6 +151,7 @@ public interface BrokerClient {
      * @param exchange         exchange segment (e.g. "BFO")
      * @param expiry           contract expiry date (null for equity/index spots)
      * @param instrumentType   type string (e.g. "CE", "PE", "FUT", "EQ")
+     * @param strike           option strike as returned by Kite (null for non-options)
      */
     record InstrumentDetail(
             long      instrumentToken,
@@ -158,7 +159,8 @@ public interface BrokerClient {
             String    name,
             String    exchange,
             LocalDate expiry,
-            String    instrumentType
+            String    instrumentType,
+            String    strike
     ) {}
 
     /**
