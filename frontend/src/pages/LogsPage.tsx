@@ -243,7 +243,7 @@ interface LogRowProps {
   event:      AuditEvent
   expanded:   boolean
   onToggle:   () => void
-  onRunClick?: () => void
+  onRunClick?: (() => void) | undefined
 }
 
 function LogRow({ event, expanded, onToggle, onRunClick }: LogRowProps) {

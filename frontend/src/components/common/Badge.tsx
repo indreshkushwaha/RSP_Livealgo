@@ -1,5 +1,5 @@
 import { cn } from '@/utils/cn'
-import type { RunStatus, LegStatus, BrokerOrderStatus } from '@/types'
+import type { RunStatus, LegStatus } from '@/types'
 
 /**
  * Badge — status indicator pill.

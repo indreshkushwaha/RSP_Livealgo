@@ -12,10 +12,10 @@ import type { AuditEvent, PageResponse } from '@/types'
 // ── Service ──────────────────────────────────────────────────────────────
 
 export interface ListAuditParams {
-  page?:     number
-  size?:     number
-  severity?: string   // DEBUG | INFO | WARN | ERROR | CRITICAL | '' (all)
-  search?:   string
+  page?:     number | undefined
+  size?:     number | undefined
+  severity?: string | undefined   // DEBUG | INFO | WARN | ERROR | CRITICAL | '' (all)
+  search?:   string | undefined
 }
 
 export async function listAuditEvents(params?: ListAuditParams): Promise<PageResponse<AuditEvent>> {

@@ -82,3 +82,6 @@ backend/target/site/
 *.swo
 *~
 .cache/
+venv/*
+parselog.py
+parsed_logs.xlsx

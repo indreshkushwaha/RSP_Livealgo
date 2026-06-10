@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { formatPnl, formatPrice, formatDateTime } from '@/utils/format'
+import { formatPnl, formatPrice } from '@/utils/format'
 import { isRunActive, isRunTerminal, isRunFailureState, isLegOpen } from '@/types/enums'
 import { cn } from '@/utils/cn'
 

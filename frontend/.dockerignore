@@ -40,7 +40,7 @@ Thumbs.db
 
 # Docker files themselves
 Dockerfile*
-nginx.conf
+#nginx.conf
 
 # Documentation
 README*

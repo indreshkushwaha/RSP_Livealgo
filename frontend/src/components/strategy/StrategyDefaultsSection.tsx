@@ -134,8 +134,8 @@ function validateForm(form: FormState): FieldErrors {
 
 interface FieldProps {
   label: string
-  hint?: string
-  error?: string
+  hint?: string | undefined
+  error?: string | undefined
   children: ReactNode
 }
 
