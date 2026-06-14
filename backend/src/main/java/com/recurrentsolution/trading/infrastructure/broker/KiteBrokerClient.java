@@ -5,6 +5,7 @@ import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
+import com.recurrentsolution.trading.domain.reconciliation.BrokerPosition;
 import com.recurrentsolution.trading.runtime.event.SessionExpiredEvent;
 import com.recurrentsolution.trading.runtime.orchestrator.BrokerClientContext;
 import com.recurrentsolution.trading.runtime.orchestrator.BrokerSessionManager;
@@ -15,6 +16,7 @@ import com.zerodhatech.models.Depth;
 import com.zerodhatech.models.Order;
 import com.zerodhatech.models.OrderParams;
 import com.zerodhatech.models.OrderResponse;
+import com.zerodhatech.models.Position;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,6 +30,9 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * KiteBrokerClient — infrastructure implementation of {@link BrokerClient}.
@@ -132,6 +137,105 @@ public class KiteBrokerClient implements BrokerClient {
         } catch (Exception e) {
             throw new BrokerException(
                 "Unexpected error fetching order status: " + e.getMessage(),
+                e, false);
+        }
+    }
+
+    @Override
+    public List<BrokerPosition> fetchPositions() {
+        KiteConnect kite = kiteWithActiveSession();
+        log.debug("KiteBrokerClient.fetchPositions");
+
+        try {
+            Map<String, List<Position>> raw = kite.getPositions();
+            List<Position> net = raw.getOrDefault("net", List.of());
+            List<BrokerPosition> result = new ArrayList<>();
+
+            for (Position pos : net) {
+                int qty = pos.netQuantity;
+                if (qty == 0) continue;
+
+                String product = pos.product != null ? pos.product.toUpperCase() : "";
+                if (!product.equals("MIS") && !product.equals("NRML")) continue;
+
+                String side = qty > 0 ? "BUY" : "SELL";
+                long token = parseLongSafe(pos.instrumentToken);
+                if (token <= 0) continue;
+
+                result.add(new BrokerPosition(
+                        token,
+                        pos.tradingSymbol != null ? pos.tradingSymbol : "",
+                        side,
+                        Math.abs(qty),
+                        product));
+            }
+
+            return result;
+        } catch (KiteException e) {
+            throw new BrokerException(
+                "Kite error fetching positions [code=" + e.code + "]: " + e.message,
+                e, false);
+        } catch (IOException e) {
+            throw new BrokerException("Network error fetching positions", e, true);
+        } catch (Exception e) {
+            throw new BrokerException(
+                "Unexpected error fetching positions: " + e.getMessage(),
+                e, false);
+        }
+    }
+
+    @Override
+    public Optional<OrderStatusResponse> fetchOrderByTag(String clientTag) {
+        if (clientTag == null || clientTag.isBlank()) return Optional.empty();
+        KiteConnect kite = kiteWithActiveSession();
+        String tag = clientTag.trim();
+
+        try {
+            return kite.getOrders().stream()
+                    .filter(o -> tag.equals(o.tag))
+                    .findFirst()
+                    .map(KiteBrokerClient::toOrderStatusResponse);
+        } catch (KiteException e) {
+            throw new BrokerException(
+                "Kite error fetching order by tag [code=" + e.code + "]: " + e.message,
+                e, false);
+        } catch (IOException e) {
+            throw new BrokerException("Network error fetching order by tag", e, true);
+        } catch (Exception e) {
+            throw new BrokerException(
+                "Unexpected error fetching order by tag: " + e.getMessage(),
+                e, false);
+        }
+    }
+
+    @Override
+    public List<OrderStatusResponse> fetchOrdersForInstruments(List<Instrument> instruments) {
+        if (instruments == null || instruments.isEmpty()) return List.of();
+
+        Set<String> symbols = instruments.stream()
+                .map(i -> i.exchange() + ":" + i.tradingSymbol())
+                .collect(Collectors.toSet());
+
+        KiteConnect kite = kiteWithActiveSession();
+
+        try {
+            return kite.getOrders().stream()
+                    .filter(o -> {
+                        String key = (o.exchange != null ? o.exchange : "") + ":"
+                                + (o.tradingSymbol != null ? o.tradingSymbol : "");
+                        return symbols.contains(key);
+                    })
+                    .map(KiteBrokerClient::toOrderStatusResponse)
+                    .toList();
+        } catch (KiteException e) {
+            throw new BrokerException(
+                "Kite error fetching orders [code=" + e.code + "]: " + e.message,
+                e, false);
+        } catch (IOException e) {
+            throw new BrokerException("Network error fetching orders", e, true);
+        } catch (Exception e) {
+            throw new BrokerException(
+                "Unexpected error fetching orders: " + e.getMessage(),
                 e, false);
         }
     }
@@ -303,14 +407,26 @@ public class KiteBrokerClient implements BrokerClient {
     }
 
     private static OrderStatusResponse toOrderStatusResponse(Order order) {
-        int filledQty   = parseIntSafe(order.filledQuantity);
-        Money avgPrice  = parseMoneyOrZero(order.averagePrice);
+        int filledQty  = parseIntSafe(order.filledQuantity);
+        Money avgPrice = parseMoneyOrZero(order.averagePrice);
+
+        Instrument instrument = null;
+        if (order.tradingSymbol != null && order.exchange != null) {
+            instrument = Instrument.of(1L, order.tradingSymbol, order.exchange);
+        }
+
+        boolean isBuy = order.transactionType != null
+                && "BUY".equalsIgnoreCase(order.transactionType);
+
         return new OrderStatusResponse(
             order.orderId,
             order.status,
             filledQty,
             avgPrice,
-            order.statusMessage
+            order.statusMessage,
+            order.tag,
+            instrument,
+            isBuy
         );
     }
 
@@ -322,6 +438,12 @@ public class KiteBrokerClient implements BrokerClient {
         if (s == null || s.isBlank()) return 0;
         try { return Integer.parseInt(s.strip()); }
         catch (NumberFormatException e) { return 0; }
+    }
+
+    private static long parseLongSafe(String s) {
+        if (s == null || s.isBlank()) return 0L;
+        try { return Long.parseLong(s.strip()); }
+        catch (NumberFormatException e) { return 0L; }
     }
 
     private static Money parseMoneyOrZero(String s) {

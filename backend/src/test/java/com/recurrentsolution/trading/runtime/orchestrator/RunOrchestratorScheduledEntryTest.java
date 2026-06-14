@@ -14,10 +14,12 @@ import com.recurrentsolution.trading.domain.order.ProductType;
 import com.recurrentsolution.trading.domain.pair.PairRole;
 import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.run.RunStatus;
+import com.recurrentsolution.trading.domain.audit.AuditEvent;
 import com.recurrentsolution.trading.domain.scheduler.TaskType;
 import com.recurrentsolution.trading.domain.session.BrokerSession;
 import com.recurrentsolution.trading.domain.strategy.SpreadLegSelection;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfigDefaults;
+import com.recurrentsolution.trading.shared.exception.InvalidRequestException;
 import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
 import com.recurrentsolution.trading.runtime.event.ScheduledTaskFiredEvent;
 import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
@@ -77,7 +79,7 @@ class RunOrchestratorScheduledEntryTest {
     @BeforeEach
     void setUp() throws Exception {
         runCache = new RunCache();
-        orchestrator = new RunOrchestrator(
+        orchestrator = RunOrchestratorTestSupport.create(
                 runRepository, legRepository, optionPairRepository, orderRepository,
                 sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
@@ -117,16 +119,19 @@ class RunOrchestratorScheduledEntryTest {
         });
         when(legRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(optionPairRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.save(any(BrokerOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(brokerClient.placeOrder(any())).thenReturn("broker-order-1");
 
+        UUID taskId = UUID.randomUUID();
         orchestrator.onScheduledTaskFired(new ScheduledTaskFiredEvent(
-                UUID.randomUUID(), runId, TaskType.ENTRY, Instant.now()));
+                taskId, runId, TaskType.ENTRY, Instant.now()));
 
         assertThat(run.status()).isEqualTo(RunStatus.ENTRY_IN_PROGRESS);
         verify(runRepository, times(1)).save(any(Run.class));
         verify(optionPairRepository).saveAll(argThat(pairs -> pairs.size() == 2));
         verify(legRepository).saveAll(argThat(legs -> legs.size() == 4));
         verify(brokerClient, times(1)).placeOrder(any());
+        verify(scheduledTaskRepository).markFired(eq(taskId), any(Instant.class));
         verify(subscriptionRegistry, never()).register(eq(runId), anySet());
     }
 
@@ -155,6 +160,7 @@ class RunOrchestratorScheduledEntryTest {
             return orders.stream().filter(o -> o.id().equals(id)).findFirst();
         });
         when(runRepository.save(any(Run.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.save(any(BrokerOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(legRepository.findByRunIdOrderByLegNumber(runId)).thenAnswer(inv -> legs);
         when(optionPairRepository.findByRunId(runId)).thenAnswer(inv -> plan.pairs());
         when(optionPairRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
@@ -185,13 +191,68 @@ class RunOrchestratorScheduledEntryTest {
     }
 
     @Test
-    @DisplayName("scheduled EXIT is ignored when run is not ACTIVE")
+    @DisplayName("strike selection failure → COMPLETED, failureReason, runtime torn down")
+    void scheduledEntryStrikeFailure() {
+        runCache.put(run, List.of(), List.of());
+        when(runRepository.findById(runId)).thenReturn(Optional.of(run));
+        when(sessionRepository.findActiveSession()).thenReturn(Optional.of(
+                BrokerSession.reconstitute(sessionId, "user", BrokerName.ZERODHA,
+                        "key", "token", null, "ZE1", "user", true,
+                        Instant.now().plusSeconds(3600), Instant.now(), Instant.now())
+        ));
+        when(instrumentMasterService.loadSensexOptions(run.expiryDate())).thenReturn(List.of());
+        when(strikeSelectionService.selectSpread(any(), anyList()))
+                .thenThrow(new InvalidRequestException("shortCe", "no CE strike within premium tolerance of 50"));
+        when(runRepository.save(any(Run.class))).thenAnswer(inv -> {
+            Run saved = inv.getArgument(0);
+            saved.acknowledgePersistedVersion(saved.version() + 1);
+            return saved;
+        });
+
+        UUID taskId = UUID.randomUUID();
+        orchestrator.onScheduledTaskFired(new ScheduledTaskFiredEvent(
+                taskId, runId, TaskType.ENTRY, Instant.now()));
+
+        assertThat(run.status()).isEqualTo(RunStatus.COMPLETED);
+        assertThat(run.failureReason()).contains("₹50");
+        assertThat(run.recoveryAttempts()).isZero();
+        assertThat(runCache.get(runId)).isEmpty();
+        verify(brokerClient, never()).placeOrder(any());
+        verify(legRepository, never()).saveAll(anyList());
+        verify(scheduledTaskRepository).markFired(eq(taskId), any(Instant.class));
+        verify(scheduledTaskRepository).cancelByRunId(runId);
+        verify(subscriptionRegistry).unregister(runId);
+        verify(auditRepository).save(argThat((AuditEvent e) ->
+                "SCHEDULED_ENTRY_FAILED".equals(e.eventType())));
+    }
+
+    @Test
+    @DisplayName("scheduled EXIT on COMPLETED run marks task fired and tears down runtime")
+    void exitTaskOnCompletedRunMarksFired() {
+        run.forceComplete(Instant.now(), "test", "done");
+        runCache.put(run, List.of(), List.of());
+        when(runRepository.findById(runId)).thenReturn(Optional.of(run));
+
+        UUID taskId = UUID.randomUUID();
+        orchestrator.onScheduledTaskFired(new ScheduledTaskFiredEvent(
+                taskId, runId, TaskType.EXIT, Instant.now()));
+
+        verify(scheduledTaskRepository).markFired(eq(taskId), any(Instant.class));
+        verify(scheduledTaskRepository).cancelByRunId(runId);
+        assertThat(runCache.get(runId)).isEmpty();
+        verify(runRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("scheduled EXIT on SCHEDULED run marks task fired without square-off")
     void exitIgnoredWhenNotActive() {
         when(runRepository.findById(runId)).thenReturn(Optional.of(run));
 
+        UUID taskId = UUID.randomUUID();
         orchestrator.onScheduledTaskFired(new ScheduledTaskFiredEvent(
-                UUID.randomUUID(), runId, TaskType.EXIT, Instant.now()));
+                taskId, runId, TaskType.EXIT, Instant.now()));
 
+        verify(scheduledTaskRepository).markFired(eq(taskId), any(Instant.class));
         verify(runRepository, never()).save(any());
     }
 

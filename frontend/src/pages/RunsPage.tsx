@@ -105,6 +105,9 @@ export default function RunsPage() {
                     </div>
                     <RunStatusBadge status={run.status} className="ml-2 flex-shrink-0" />
                   </div>
+                  {run.failureReason && (
+                    <p className="text-xs text-red-600 mt-1 line-clamp-1">{run.failureReason}</p>
+                  )}
                   <div className="flex items-center gap-4 mt-2">
                     <div>
                       <p className="text-xs text-slate-500">Realised</p>
@@ -141,7 +144,12 @@ export default function RunsPage() {
                       <td className="px-4 py-3 font-medium text-slate-900">{run.targetInstrument}</td>
                       <td className="px-4 py-3 text-slate-600">{run.strategyName}</td>
                       <td className="px-4 py-3 text-slate-600 font-mono">{run.expiryDate}</td>
-                      <td className="px-4 py-3"><RunStatusBadge status={run.status} /></td>
+                      <td className="px-4 py-3">
+                        <RunStatusBadge status={run.status} />
+                        {run.failureReason && (
+                          <p className="text-xs text-red-600 mt-1 line-clamp-1 max-w-xs">{run.failureReason}</p>
+                        )}
+                      </td>
                       <td className="px-4 py-3"><PnlDisplay value={run.realisedPnl} size="sm" /></td>
                       <td className="px-4 py-3"><PnlDisplay value={run.unrealisedPnl} size="sm" /></td>
                       <td className="px-4 py-3 text-slate-500 text-xs">{formatDateTime(run.createdAt)}</td>

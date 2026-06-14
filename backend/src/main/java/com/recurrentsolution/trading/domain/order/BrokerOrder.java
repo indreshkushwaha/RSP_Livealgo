@@ -72,6 +72,9 @@ public class BrokerOrder {
     private final Instant createdAt;
     private Instant       updatedAt;
 
+    // ── Optimistic locking ────────────────────────────────────────────────
+    private long version;
+
     // ── Private constructor ───────────────────────────────────────────────
     private BrokerOrder(
             UUID id,
@@ -96,7 +99,8 @@ public class BrokerOrder {
             Instant brokerTimestamp,
             Instant filledAt,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            long version) {
         this.id                = Objects.requireNonNull(id);
         this.runId             = Objects.requireNonNull(runId);
         this.legId             = Objects.requireNonNull(legId);
@@ -120,6 +124,7 @@ public class BrokerOrder {
         this.filledAt          = filledAt;
         this.createdAt         = Objects.requireNonNull(createdAt);
         this.updatedAt         = Objects.requireNonNull(updatedAt);
+        this.version           = version;
     }
 
     // ── Factory: create a new BrokerOrder ────────────────────────────────
@@ -166,7 +171,7 @@ public class BrokerOrder {
             BrokerOrderStatus.PENDING_PLACEMENT,
             null,   // statusMessage
             null, null, null,
-            now, now
+            now, now, 0L
         );
     }
 
@@ -197,11 +202,47 @@ public class BrokerOrder {
             Instant filledAt,
             Instant createdAt,
             Instant updatedAt) {
+        return reconstitute(id, runId, legId, brokerOrderId, instrument,
+                orderType, productType, transactionSide, quantity, limitPrice,
+                isEntryOrder, isExitOrder, filledQuantity, pendingQuantity, cancelledQuantity,
+                averagePrice, status, statusMessage, placedAt, brokerTimestamp, filledAt,
+                createdAt, updatedAt, 0L);
+    }
+
+    public static BrokerOrder reconstitute(
+            UUID id,
+            UUID runId,
+            UUID legId,
+            String brokerOrderId,
+            Instrument instrument,
+            OrderType orderType,
+            ProductType productType,
+            TransactionSide transactionSide,
+            int quantity,
+            Money limitPrice,
+            boolean isEntryOrder,
+            boolean isExitOrder,
+            int filledQuantity,
+            int pendingQuantity,
+            int cancelledQuantity,
+            Money averagePrice,
+            BrokerOrderStatus status,
+            String statusMessage,
+            Instant placedAt,
+            Instant brokerTimestamp,
+            Instant filledAt,
+            Instant createdAt,
+            Instant updatedAt,
+            long version) {
         return new BrokerOrder(id, runId, legId, brokerOrderId, instrument,
                 orderType, productType, transactionSide, quantity, limitPrice,
                 isEntryOrder, isExitOrder, filledQuantity, pendingQuantity, cancelledQuantity,
                 averagePrice, status, statusMessage, placedAt, brokerTimestamp, filledAt,
-                createdAt, updatedAt);
+                createdAt, updatedAt, version);
+    }
+
+    public void acknowledgePersistedVersion(long newVersion) {
+        this.version = newVersion;
     }
 
     // ── Business methods ──────────────────────────────────────────────────
@@ -314,6 +355,7 @@ public class BrokerOrder {
     public Instant           filledAt()          { return filledAt;          }
     public Instant           createdAt()         { return createdAt;         }
     public Instant           updatedAt()         { return updatedAt;         }
+    public long              version()           { return version;           }
 
     // ── Object contract ───────────────────────────────────────────────────
 

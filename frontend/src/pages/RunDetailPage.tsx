@@ -10,7 +10,9 @@ import { useRun, useRunLegs, useForceCompleteRun } from '@/hooks/useRuns'
 import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { useRunSnapshot } from '@/store/wsStore'
-import { isRunOperational, isRunTerminal } from '@/types/enums'
+import EntryFailureBanner from '@/components/run/EntryFailureBanner'
+import RecoveryBanner from '@/components/run/RecoveryBanner'
+import { isRunFailureState, isRunOperational, isRunTerminal } from '@/types/enums'
 import type { ApiError } from '@/types'
 import { formatDateTime, formatPrice } from '@/utils/format'
 
@@ -129,6 +131,14 @@ export default function RunDetailPage() {
           </button>
         )}
       </div>
+
+      {run.status === 'COMPLETED' && run.failureReason && (
+        <EntryFailureBanner run={run} />
+      )}
+
+      {isRunFailureState(run.status) && (
+        <RecoveryBanner run={run} />
+      )}
 
       {/* ── P&L summary cards ────────────────────────────────────── */}
       <div className="grid grid-cols-3 gap-3">

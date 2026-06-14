@@ -10,6 +10,7 @@ import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.leg.OptionType;
 import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.run.RunStatus;
+import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfigDefaults;
 import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.registry.TokenSubscriptionRegistry;
@@ -67,7 +68,7 @@ class RunOrchestratorForceCompleteTest {
     @BeforeEach
     void setUp() throws Exception {
         runCache = new RunCache();
-        orchestrator = new RunOrchestrator(
+        orchestrator = RunOrchestratorTestSupport.create(
                 runRepository, legRepository, optionPairRepository, orderRepository,
                 sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,
@@ -108,6 +109,30 @@ class RunOrchestratorForceCompleteTest {
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().status()).isEqualTo(RunStatus.COMPLETED);
         verify(legRepository).save(openLeg);
+    }
+
+    @Test
+    @DisplayName("force-complete from cached MANUAL_INTERVENTION_REQUIRED run tears down runtime")
+    void forceCompleteFromManualInterventionTearsDownRuntime() throws Exception {
+        Run stuckRun = Run.createScheduled(
+                "PHASE_SPREAD", "SENSEX", LocalDate.of(2026, 6, 12),
+                Money.of("10000"), 1, 20,
+                UUID.randomUUID(), PhaseSpreadConfigDefaults.platformDefault(),
+                "test-user");
+        stuckRun.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "entry started");
+        stuckRun.recordEntryFailure("strike selection failed");
+        stuckRun.transitionTo(RunStatus.MANUAL_INTERVENTION_REQUIRED, "SCHEDULER", "strike selection failed");
+        UUID stuckId = stuckRun.id();
+        runCache.put(stuckRun, List.of(), List.of());
+        injectSyncExecutor(stuckId);
+
+        orchestrator.onForceCompleteRequested(
+                new ForceCompleteRequestedEvent(stuckId, "User cleanup", "user@test.com"));
+
+        assertThat(stuckRun.status()).isEqualTo(RunStatus.COMPLETED);
+        assertThat(runCache.get(stuckId)).isEmpty();
+        verify(scheduledTaskRepository).cancelByRunId(stuckId);
+        verify(subscriptionRegistry).unregister(stuckId);
     }
 
     private void injectSyncExecutor(UUID runId) throws Exception {

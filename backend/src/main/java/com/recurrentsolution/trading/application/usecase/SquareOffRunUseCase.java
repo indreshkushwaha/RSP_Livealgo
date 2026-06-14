@@ -40,13 +40,16 @@ import java.util.UUID;
  * <h2>Squarable states</h2>
  * ACTIVE is the only squarable state via this use case.
  * AWAITING_ENTRY: cancel the run instead (a different use case).
- * RECOVERY_PENDING, DEGRADED: use ManualInterventionUseCase (future).
+ * RECOVERY_PENDING and DEGRADED are allowed when the user chooses square-off from recovery UI.
  */
 @Service
 public class SquareOffRunUseCase {
 
     /** Statuses from which a manual square-off is a valid operation. */
-    private static final Set<RunStatus> SQUARABLE_STATUSES = Set.of(RunStatus.ACTIVE);
+    private static final Set<RunStatus> SQUARABLE_STATUSES = Set.of(
+            RunStatus.ACTIVE,
+            RunStatus.RECOVERY_PENDING,
+            RunStatus.DEGRADED);
 
     private final RunRepository          runRepository;
     private final AuditEventRepository   auditEventRepository;

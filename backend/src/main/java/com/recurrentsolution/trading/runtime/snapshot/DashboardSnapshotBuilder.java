@@ -5,10 +5,12 @@ import com.recurrentsolution.trading.application.port.KiteTickWebSocketPort;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.common.Quote;
 import com.recurrentsolution.trading.domain.leg.Leg;
+import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.session.BrokerSession;
 import com.recurrentsolution.trading.runtime.market.BenchmarkIndexService;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.orchestrator.RunCache;
+import com.recurrentsolution.trading.runtime.reconciliation.ReconciliationTimestampHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -26,18 +28,21 @@ public class DashboardSnapshotBuilder {
     private final BenchmarkIndexService benchmarkIndexService;
     private final BrokerSessionRepository sessionRepository;
     private final KiteTickWebSocketPort webSocketPort;
+    private final ReconciliationTimestampHolder reconciliationTimestampHolder;
 
     public DashboardSnapshotBuilder(
             RunCache runCache,
             QuoteCache quoteCache,
             BenchmarkIndexService benchmarkIndexService,
             BrokerSessionRepository sessionRepository,
-            KiteTickWebSocketPort webSocketPort) {
+            KiteTickWebSocketPort webSocketPort,
+            ReconciliationTimestampHolder reconciliationTimestampHolder) {
         this.runCache = runCache;
         this.quoteCache = quoteCache;
         this.benchmarkIndexService = benchmarkIndexService;
         this.sessionRepository = sessionRepository;
         this.webSocketPort = webSocketPort;
+        this.reconciliationTimestampHolder = reconciliationTimestampHolder;
     }
 
     public DashboardSnapshotDto build() {
@@ -47,9 +52,11 @@ public class DashboardSnapshotBuilder {
 
         for (RunCache.RunSnapshot snapshot : runCache.all()) {
             var run = snapshot.run();
-            totalRealised = totalRealised.add(run.realisedPnl());
-            totalUnrealised = totalUnrealised.add(run.unrealisedPnl());
-            runSnapshots.add(toRunSnapshot(snapshot));
+            Money realised = run.realisedPnl();
+            Money unrealised = run.unrealisedPnl();
+            totalRealised = totalRealised.add(realised);
+            totalUnrealised = totalUnrealised.add(unrealised);
+            runSnapshots.add(toRunSnapshot(snapshot, realised, unrealised));
         }
 
         boolean brokerConnected = sessionRepository.findActiveSession()
@@ -69,27 +76,30 @@ public class DashboardSnapshotBuilder {
                 runCache.size(),
                 brokerConnected,
                 webSocketPort.isConnected(),
-                null,
+                reconciliationTimestampHolder.lastReconciliationAt(),
                 runSnapshots,
                 indices,
                 Instant.now()
         );
     }
 
-    private RunSnapshotDto toRunSnapshot(RunCache.RunSnapshot snapshot) {
+    private RunSnapshotDto toRunSnapshot(
+            RunCache.RunSnapshot snapshot, Money realisedPnl, Money unrealisedPnl) {
         var run = snapshot.run();
+        RunStatus status = run.status();
+        Instant updatedAt = run.updatedAt();
         List<LegSnapshotDto> legs = snapshot.legs().stream()
                 .map(this::toLegSnapshot)
                 .toList();
 
         return new RunSnapshotDto(
                 run.id().toString(),
-                run.status(),
-                run.realisedPnl().amount().doubleValue(),
-                run.unrealisedPnl().amount().doubleValue(),
-                run.totalPnl().amount().doubleValue(),
+                status,
+                realisedPnl.amount().doubleValue(),
+                unrealisedPnl.amount().doubleValue(),
+                realisedPnl.add(unrealisedPnl).amount().doubleValue(),
                 legs,
-                run.updatedAt()
+                updatedAt
         );
     }
 

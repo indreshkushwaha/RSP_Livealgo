@@ -24,9 +24,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   listRuns, getRun, getRunLegs, getRunOrders,
   getRunStateHistory, getRunAuditEvents, squareOffRun, forceCompleteRun, createRun,
+  getReconciliationStatus, recoverRun,
   type ListRunsParams,
 } from '@/services/runService'
-import type { CreateRunRequest } from '@/types'
+import type { CreateRunRequest, RecoveryAction } from '@/types'
 
 export interface ForceCompleteParams {
   runId: string
@@ -42,7 +43,8 @@ export const runQueryKeys = {
   legs:       (id: string) => ['runs', id, 'legs'] as const,
   orders:     (id: string) => ['runs', id, 'orders'] as const,
   states:     (id: string) => ['runs', id, 'states'] as const,
-  audit:      (id: string) => ['runs', id, 'audit'] as const,
+  audit:          (id: string) => ['runs', id, 'audit'] as const,
+  reconciliation: (id: string) => ['runs', id, 'reconciliation'] as const,
 } as const
 
 // ── Queries ──────────────────────────────────────────────────────────────
@@ -113,6 +115,16 @@ export function useRunAuditEvents(runId: string) {
   })
 }
 
+/** Last reconciliation compare result — used by recovery banner. */
+export function useReconciliationStatus(runId: string, enabled = true) {
+  return useQuery({
+    queryKey: runQueryKeys.reconciliation(runId),
+    queryFn: () => getReconciliationStatus(runId),
+    enabled: Boolean(runId) && enabled,
+    staleTime: 15_000,
+  })
+}
+
 // ── Mutations ────────────────────────────────────────────────────────────
 
 /** Create a new trading run. */
@@ -157,13 +169,30 @@ export function useForceCompleteRun() {
     mutationFn: ({ runId, initiatedBy, reason }: ForceCompleteParams) =>
       forceCompleteRun(runId, { initiatedBy, reason }),
     onSuccess: (updatedRun) => {
-      // Orchestrator completes asynchronously; optimistically show terminal state.
-      queryClient.setQueryData(runQueryKeys.detail(updatedRun.id), {
-        ...updatedRun,
-        status: 'COMPLETED',
-      })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.detail(updatedRun.id) })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.legs(updatedRun.id) })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.reconciliation(updatedRun.id) })
+    },
+  })
+}
+
+export interface RecoverRunParams extends ForceCompleteParams {
+  action: RecoveryAction
+}
+
+/** User-initiated recovery (sync missing, square off, or force complete). */
+export function useRecoverRun() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ runId, action, initiatedBy, reason }: RecoverRunParams) =>
+      recoverRun(runId, { action, initiatedBy, reason }),
+    onSuccess: (updatedRun) => {
+      queryClient.setQueryData(runQueryKeys.detail(updatedRun.id), updatedRun)
       queryClient.invalidateQueries({ queryKey: runQueryKeys.all() })
       queryClient.invalidateQueries({ queryKey: runQueryKeys.legs(updatedRun.id) })
+      queryClient.invalidateQueries({ queryKey: runQueryKeys.reconciliation(updatedRun.id) })
     },
   })
 }

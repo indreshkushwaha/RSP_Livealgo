@@ -50,7 +50,7 @@ class SchedulerPollerServiceTest {
 
         poller.pollTasks();
 
-        verify(scheduledTaskRepository).markFired(eq(taskId), any(Instant.class));
+        verify(scheduledTaskRepository, never()).markFired(any(), any());
         verify(eventPublisher).publishEvent(any(ScheduledTaskFiredEvent.class));
     }
 }

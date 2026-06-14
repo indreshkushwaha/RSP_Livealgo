@@ -75,7 +75,7 @@ class RunOrchestratorRollPairTest {
     @BeforeEach
     void setUp() throws Exception {
         runCache = new RunCache();
-        orchestrator = new RunOrchestrator(
+        orchestrator = RunOrchestratorTestSupport.create(
                 runRepository, legRepository, optionPairRepository, orderRepository,
                 sessionRepository, auditRepository, runStateRepository, scheduledTaskRepository, brokerClient,
                 quoteCache, subscriptionRegistry, strategyRegistry,

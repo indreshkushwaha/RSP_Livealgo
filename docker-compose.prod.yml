@@ -1,0 +1,117 @@
+# =============================================================
+# docker-compose.prod.yml — PRODUCTION APP STACK (EC2)
+# =============================================================
+# Runs postgres + backend + frontend on a single EC2 instance.
+# No public ports — traffic enters via the edge nginx stack in deploy/nginx/.
+#
+# Prerequisites:
+#   - Edge nginx stack running (creates Docker network `trading_edge`)
+#   - .env.production filled in (copy from .env.production.example)
+#
+# Usage:
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#   docker compose --env-file .env.production -f docker-compose.prod.yml down
+#
+# App update (nginx untouched):
+#   git pull
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+# =============================================================
+
+services:
+
+  # ── PostgreSQL (internal network only — not exposed) ────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: trading_postgres
+    restart: unless-stopped
+    command: >
+      postgres
+      -c config_file=/etc/postgresql/postgresql.conf
+      -c hba_file=/etc/postgresql/pg_hba.conf
+    environment:
+      POSTGRES_DB:        trading_db
+      POSTGRES_USER:      trading_user
+      POSTGRES_PASSWORD:  ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      PGDATA:             /var/lib/postgresql/data/pgdata
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./infrastructure/postgres/conf/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./infrastructure/postgres/conf/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trading_user -d trading_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - app_internal
+
+  # ── Backend ───────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        BUILDKIT_INLINE_CACHE: "1"
+    image: trading-backend:prod
+    container_name: trading_backend
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      DB_URL:          jdbc:postgresql://postgres:5432/trading_db
+      DB_USER:         trading_user
+      DB_PASSWORD:     ${POSTGRES_PASSWORD}
+      SERVER_PORT:     8080
+      LOG_PATH:        /var/log/trading
+      WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-https://livealgo.devroad.in}
+      SPRING_PROFILES_ACTIVE: default
+    volumes:
+      - trading_logs:/var/log/trading
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app_internal
+      - trading_edge
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # ── Frontend ──────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: trading-frontend:prod
+    container_name: trading_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - trading_edge
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data_prod:
+    driver: local
+  trading_logs:
+    driver: local
+
+networks:
+  app_internal:
+    driver: bridge
+  trading_edge:
+    external: true
+    name: trading_edge

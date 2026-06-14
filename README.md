@@ -16,6 +16,8 @@ Production-grade options trading platform for Nifty ATM Short Straddle strategie
 
 ## Architecture
 
+See [docs/APPLICATION_ARCHITECTURE.md](docs/APPLICATION_ARCHITECTURE.md) for end-to-end flows, runtime behaviour, and frontend integration.
+
 Hexagonal Architecture (Ports & Adapters):
 
 ```

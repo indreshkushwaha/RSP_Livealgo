@@ -101,6 +101,20 @@ public class TokenSubscriptionRegistry {
                 .anyMatch(instruments -> instruments.contains(instrument));
     }
 
+    public Set<Instrument> getInstrumentsForRun(UUID runId) {
+        Set<Instrument> instruments = runInstruments.get(runId);
+        return instruments != null ? instruments : Set.of();
+    }
+
+    /** True when this run should react to a tick on {@code instrument}. */
+    public boolean runSubscribesTo(UUID runId, Instrument instrument) {
+        Set<Instrument> instruments = runInstruments.get(runId);
+        if (instruments != null && !instruments.isEmpty()) {
+            return instruments.contains(instrument);
+        }
+        return benchmarkIndexService.getBenchmarkInstruments().contains(instrument);
+    }
+
     private void updateWebSocketSubscriptions() {
         Set<Long> requiredTokens = getAllRequiredTokens();
         log.debug("TokenSubscriptionRegistry: updating WS subscriptions to {} token(s): {}",

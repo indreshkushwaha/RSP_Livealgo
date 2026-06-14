@@ -172,6 +172,30 @@ public record AuditEvent(
         );
     }
 
+    /** User chose a recovery action from the UI while the run is in a failure state. */
+    public static AuditEvent manualRecoveryInitiated(
+            UUID runId, String action, String initiatedBy, String reason) {
+        return event(runId,
+            "MANUAL_RECOVERY_INITIATED", "WARN",
+            "Manual recovery [" + action + "] by: " + initiatedBy + " — " + reason,
+            "{\"action\":\"" + action + "\",\"initiatedBy\":\"" + initiatedBy
+                    + "\",\"reason\":\"" + reason + "\"}",
+            "RecoverRunUseCase"
+        );
+    }
+
+    /** Scheduled entry could not place orders (strike selection, chain, session, etc.). */
+    public static AuditEvent scheduledEntryFailed(UUID runId, String message) {
+        String summary = message.length() > 500 ? message.substring(0, 497) + "..." : message;
+        String escaped = message.replace("\\", "\\\\").replace("\"", "\\\"");
+        return event(runId,
+                "SCHEDULED_ENTRY_FAILED", "ERROR",
+                summary,
+                "{\"message\":\"" + escaped + "\"}",
+                "RunOrchestrator"
+        );
+    }
+
     /** A manual force-complete was initiated by a user. */
     public static AuditEvent manualForceCompleteInitiated(UUID runId, String initiatedBy, String reason) {
         return event(runId,
@@ -209,6 +233,33 @@ public record AuditEvent(
             message,
             details,
             "ReconciliationJob"
+        );
+    }
+
+    public static AuditEvent reconciliationMatched(UUID runId, String trigger) {
+        return event(runId,
+            "RECONCILIATION_MATCHED", "INFO",
+            "Reconciliation matched for trigger: " + trigger,
+            "{\"trigger\":\"" + trigger + "\"}",
+            "ReconciliationService"
+        );
+    }
+
+    public static AuditEvent reconciliationMismatch(UUID runId, String trigger, int mismatchCount) {
+        return event(runId,
+            "RECONCILIATION_MISMATCH", "WARN",
+            "Reconciliation found " + mismatchCount + " mismatch(es) for trigger: " + trigger,
+            "{\"trigger\":\"" + trigger + "\",\"mismatchCount\":" + mismatchCount + "}",
+            "ReconciliationService"
+        );
+    }
+
+    public static AuditEvent recoveryStepExecuted(UUID runId, String stepType, String description) {
+        return event(runId,
+            "RECOVERY_STEP_EXECUTED", "INFO",
+            "Recovery step " + stepType + ": " + description,
+            "{\"stepType\":\"" + stepType + "\"}",
+            "RunOrchestrator"
         );
     }
 

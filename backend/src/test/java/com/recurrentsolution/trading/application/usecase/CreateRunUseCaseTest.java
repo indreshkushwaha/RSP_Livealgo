@@ -11,8 +11,10 @@ import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfigDefaults;
 import com.recurrentsolution.trading.domain.strategy.config.StrategyType;
 import com.recurrentsolution.trading.runtime.orchestrator.StrategyRegistry;
+import com.recurrentsolution.trading.runtime.event.RunCreatedEvent;
 import com.recurrentsolution.trading.runtime.scheduler.RunSchedulerService;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +46,8 @@ class CreateRunUseCaseTest {
     private RunSchedulerService runSchedulerService;
     @Mock
     private StrategyRegistry strategyRegistry;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private CreateRunUseCase useCase;
 
@@ -57,7 +61,8 @@ class CreateRunUseCaseTest {
                 auditEventRepository,
                 strategySnapshotService,
                 runSchedulerService,
-                strategyRegistry
+                strategyRegistry,
+                eventPublisher
         );
     }
 

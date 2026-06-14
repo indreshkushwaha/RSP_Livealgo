@@ -48,7 +48,8 @@ public class RunCache {
     private final ConcurrentHashMap<UUID, RunSnapshot> cache = new ConcurrentHashMap<>();
 
     public void put(Run run, List<Leg> legs) {
-        put(run, legs, cache.get(run.id()) != null ? cache.get(run.id()).pairs() : List.of());
+        RunSnapshot existing = cache.get(run.id());
+        put(run, legs, existing != null ? existing.pairs() : List.of());
     }
 
     public void put(Run run, List<Leg> legs, List<OptionPair> pairs) {

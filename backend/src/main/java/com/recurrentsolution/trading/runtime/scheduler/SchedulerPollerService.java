@@ -40,14 +40,13 @@ public class SchedulerPollerService {
         log.info("SchedulerPollerService: found {} pending task(s) to fire", pending.size());
         for (ScheduledTask task : pending) {
             try {
-                scheduledTaskRepository.markFired(task.id(), now);
                 eventPublisher.publishEvent(new ScheduledTaskFiredEvent(
                         task.id(),
                         task.runId(),
                         task.taskType(),
                         now
                 ));
-                log.info("SchedulerPollerService: fired task id={} runId={} type={}",
+                log.info("SchedulerPollerService: dispatched task id={} runId={} type={}",
                         task.id(), task.runId(), task.taskType());
             } catch (Exception e) {
                 log.error("SchedulerPollerService: failed to fire task id={} runId={}",

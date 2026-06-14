@@ -59,8 +59,8 @@ class BrokerOrderUpdateResolverTest {
     }
 
     @Test
-    @DisplayName("resolve falls back to client tag and heals broker order id")
-    void resolveByClientTagHealsBrokerId() {
+    @DisplayName("resolve falls back to client tag without persisting heal")
+    void resolveByClientTag() {
         UUID orderId = UUID.fromString("9d45a347-6ba1-412b-8471-53e64e38dd99");
         BrokerOrder pending = sampleOrderWithId(orderId, null);
         String tag = "9d45a3476ba1412b8471";
@@ -68,14 +68,11 @@ class BrokerOrderUpdateResolverTest {
 
         when(brokerOrderRepository.findByBrokerOrderId("broker-456")).thenReturn(Optional.empty());
         when(brokerOrderRepository.findByIdHexPrefix(tag)).thenReturn(Optional.of(pending));
-        when(brokerOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Optional<BrokerOrder> resolved = resolver.resolve(event);
 
-        assertThat(resolved).isPresent();
-        assertThat(resolved.get().brokerOrderId()).isEqualTo("broker-456");
-        assertThat(resolved.get().status()).isEqualTo(BrokerOrderStatus.OPEN);
-        verify(brokerOrderRepository).save(pending);
+        assertThat(resolved).contains(pending);
+        verify(brokerOrderRepository, never()).save(any());
     }
 
     @Test

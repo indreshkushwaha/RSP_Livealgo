@@ -15,6 +15,7 @@
 import apiClient from './apiClient'
 import type {
   Run, Leg, BrokerOrder, AuditEvent, RunState, PageResponse, CreateRunRequest,
+  ReconciliationStatusResponse, RecoveryAction,
 } from '@/types'
 
 // ── Query parameter types ───────────────────────────────────────────────
@@ -83,6 +84,21 @@ export async function forceCompleteRun(
   body: { initiatedBy: string; reason: string },
 ): Promise<Run> {
   const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/force-complete`, body)
+  return data
+}
+
+/** Last cached reconciliation result for recovery UI. */
+export async function getReconciliationStatus(runId: string): Promise<ReconciliationStatusResponse> {
+  const { data } = await apiClient.get<ReconciliationStatusResponse>(`/v1/runs/${runId}/reconciliation`)
+  return data
+}
+
+/** User-initiated recovery while run is in a failure state. */
+export async function recoverRun(
+  runId: string,
+  body: { action: RecoveryAction; initiatedBy: string; reason: string },
+): Promise<Run> {
+  const { data } = await apiClient.post<Run>(`/v1/runs/${runId}/recover`, body)
   return data
 }
 

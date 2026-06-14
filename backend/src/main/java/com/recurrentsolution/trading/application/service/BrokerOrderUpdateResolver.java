@@ -57,8 +57,7 @@ public class BrokerOrderUpdateResolver {
         }
 
         if (event.clientTag() != null && !event.clientTag().isBlank()) {
-            return brokerOrderRepository.findByIdHexPrefix(event.clientTag().trim())
-                    .map(order -> healBrokerOrderId(order, event));
+            return brokerOrderRepository.findByIdHexPrefix(event.clientTag().trim());
         }
 
         return Optional.empty();
@@ -90,16 +89,6 @@ public class BrokerOrderUpdateResolver {
                     onResolved,
                     () -> scheduleRetry(event, onResolved, attempt + 1));
         }, RETRY_DELAY_MS, TimeUnit.MILLISECONDS);
-    }
-
-    private BrokerOrder healBrokerOrderId(BrokerOrder order, OrderUpdateEvent event) {
-        if (order.brokerOrderId() == null
-                && event.brokerOrderId() != null
-                && !event.brokerOrderId().isBlank()) {
-            order.recordPlaced(event.brokerOrderId(), event.receivedAt());
-            return brokerOrderRepository.save(order);
-        }
-        return order;
     }
 
     @PreDestroy

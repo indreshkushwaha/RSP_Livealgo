@@ -67,6 +67,7 @@ public class BrokerOrderPersistenceAdapter implements BrokerOrderRepository {
     private BrokerOrderJpaEntity toEntity(BrokerOrder o) {
         BrokerOrderJpaEntity e = new BrokerOrderJpaEntity();
         e.setId(o.id());
+        e.setVersion(o.version());
         e.setRunId(o.runId());
         e.setLegId(o.legId());
         e.setBrokerOrderId(o.brokerOrderId());
@@ -109,7 +110,8 @@ public class BrokerOrderPersistenceAdapter implements BrokerOrderRepository {
             BrokerOrderStatus.valueOf(e.getOrderStatus()),
             e.getStatusMessage(),
             e.getPlacedAt(), e.getBrokerTimestamp(), e.getFilledAt(),
-            e.getCreatedAt(), e.getUpdatedAt()
+            e.getCreatedAt(), e.getUpdatedAt(),
+            e.getVersion() != null ? e.getVersion() : 0L
         );
     }
 }

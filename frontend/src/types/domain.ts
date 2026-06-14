@@ -247,6 +247,24 @@ export interface StrategyConfigParams {
   strategyType: StrategyType
 }
 
+// ── Reconciliation (GET /v1/runs/{id}/reconciliation) ───────────────────
+export type ReconciliationOutcome = 'MATCHED' | 'MISMATCH' | 'UNKNOWN'
+
+export interface MismatchResponse {
+  type: string
+  description: string
+  legId: string | null
+  brokerOrderId: string | null
+}
+
+export interface ReconciliationStatusResponse {
+  status: ReconciliationOutcome
+  comparedAt: string
+  mismatches: MismatchResponse[]
+}
+
+export type RecoveryAction = 'SYNC_MISSING' | 'SQUARE_OFF' | 'FORCE_COMPLETE'
+
 // ── REST request/response wrappers ─────────────────────────────────────
 export interface NearestExpiryResponse {
   instrument: string

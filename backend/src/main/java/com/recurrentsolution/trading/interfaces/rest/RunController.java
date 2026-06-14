@@ -6,9 +6,12 @@ import com.recurrentsolution.trading.application.dto.CreateRunRequest;
 import com.recurrentsolution.trading.application.dto.LegResponse;
 import com.recurrentsolution.trading.application.dto.RunResponse;
 import com.recurrentsolution.trading.application.dto.ForceCompleteRunRequest;
+import com.recurrentsolution.trading.application.dto.ReconciliationStatusResponse;
+import com.recurrentsolution.trading.application.dto.RecoverRunRequest;
 import com.recurrentsolution.trading.application.dto.SquareOffRunRequest;
 import com.recurrentsolution.trading.application.usecase.CreateRunUseCase;
 import com.recurrentsolution.trading.application.usecase.ForceCompleteRunUseCase;
+import com.recurrentsolution.trading.application.usecase.RecoverRunUseCase;
 import com.recurrentsolution.trading.application.usecase.RunQueryService;
 import com.recurrentsolution.trading.application.usecase.SquareOffRunUseCase;
 import com.recurrentsolution.trading.infrastructure.security.AuthenticatedUserPrincipal;
@@ -48,16 +51,19 @@ public class RunController {
     private final CreateRunUseCase        createRunUseCase;
     private final SquareOffRunUseCase     squareOffRunUseCase;
     private final ForceCompleteRunUseCase forceCompleteRunUseCase;
+    private final RecoverRunUseCase       recoverRunUseCase;
     private final RunQueryService         runQueryService;
 
     public RunController(
             CreateRunUseCase createRunUseCase,
             SquareOffRunUseCase squareOffRunUseCase,
             ForceCompleteRunUseCase forceCompleteRunUseCase,
+            RecoverRunUseCase recoverRunUseCase,
             RunQueryService runQueryService) {
         this.createRunUseCase        = createRunUseCase;
         this.squareOffRunUseCase     = squareOffRunUseCase;
         this.forceCompleteRunUseCase = forceCompleteRunUseCase;
+        this.recoverRunUseCase       = recoverRunUseCase;
         this.runQueryService         = runQueryService;
     }
 
@@ -128,6 +134,20 @@ public class RunController {
             @PathVariable UUID id,
             @RequestBody ForceCompleteRunRequest request) {
         return forceCompleteRunUseCase.execute(id, request);
+    }
+
+    /** Last reconciliation compare result for recovery UI. */
+    @GetMapping("/{id}/reconciliation")
+    public ReconciliationStatusResponse getReconciliationStatus(@PathVariable UUID id) {
+        return runQueryService.findReconciliationStatus(id);
+    }
+
+    /** User-initiated recovery: sync missing, square off, or force complete. */
+    @PostMapping("/{id}/recover")
+    public RunResponse recover(
+            @PathVariable UUID id,
+            @RequestBody RecoverRunRequest request) {
+        return recoverRunUseCase.execute(id, request);
     }
 
     /**

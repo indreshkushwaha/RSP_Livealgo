@@ -2,6 +2,13 @@ package com.recurrentsolution.trading.runtime.orchestrator;
 
 import com.recurrentsolution.trading.application.port.*;
 import com.recurrentsolution.trading.application.service.BrokerOrderUpdateResolver;
+import com.recurrentsolution.trading.application.service.BrokerStateSnapshotBuilder;
+import com.recurrentsolution.trading.application.service.OrderTransitionHelper;
+import com.recurrentsolution.trading.application.service.OrderUpdateApplier;
+import com.recurrentsolution.trading.application.service.RecoveryPlanner;
+import com.recurrentsolution.trading.application.service.ReconciliationService;
+import com.recurrentsolution.trading.application.service.RunAggregateSnapshotBuilder;
+import com.recurrentsolution.trading.application.service.RunPersistenceService;
 import com.recurrentsolution.trading.application.usecase.ForceCompleteRunUseCase.ForceCompleteRequestedEvent;
 import com.recurrentsolution.trading.application.usecase.SquareOffRunUseCase.SquareOffRequestedEvent;
 import com.recurrentsolution.trading.domain.audit.AuditEvent;
@@ -20,12 +27,17 @@ import com.recurrentsolution.trading.domain.order.BrokerOrderStatus;
 import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
 import com.recurrentsolution.trading.domain.run.Run;
-import com.recurrentsolution.trading.domain.run.RunState;
 import com.recurrentsolution.trading.domain.run.RunStatus;
+import com.recurrentsolution.trading.domain.reconciliation.*;
 import com.recurrentsolution.trading.domain.strategy.*;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
+import com.recurrentsolution.trading.runtime.event.ReconciliationRequestedEvent;
+import com.recurrentsolution.trading.runtime.event.RunCreatedEvent;
 import com.recurrentsolution.trading.runtime.event.ScheduledTaskFiredEvent;
+import com.recurrentsolution.trading.domain.order.ClientOrderTag;
+import com.recurrentsolution.trading.runtime.reconciliation.RunReconciliationCache;
+import com.recurrentsolution.trading.runtime.reconciliation.ReconciliationTimestampHolder;
 import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.market.SensexOptionInstrument;
@@ -37,12 +49,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /**
@@ -92,11 +107,7 @@ public class RunOrchestrator implements TickListener {
         RunStatus.AWAITING_ENTRY, RunStatus.ACTIVE
     );
 
-    /** Statuses that should be loaded into cache at startup. */
-    private static final List<RunStatus> LIVE_STATUSES = List.of(
-        RunStatus.SCHEDULED, RunStatus.ENTRY_IN_PROGRESS, RunStatus.AWAITING_ENTRY,
-        RunStatus.ACTIVE, RunStatus.SQUARING_OFF, RunStatus.RECOVERY_PENDING, RunStatus.DEGRADED
-    );
+    private static final Duration POST_EXECUTION_RECONCILIATION_GRACE = Duration.ofSeconds(3);
 
     // ── Dependencies ─────────────────────────────────────────────────────
     private final RunRepository         runRepository;
@@ -117,6 +128,13 @@ public class RunOrchestrator implements TickListener {
     private final RollPairEntryPlanner rollPairEntryPlanner;
     private final PhaseSpreadContextFactory phaseSpreadContextFactory;
     private final BrokerOrderUpdateResolver orderUpdateResolver;
+    private final ReconciliationService reconciliationService;
+    private final RecoveryPlanner recoveryPlanner;
+    private final RunAggregateSnapshotBuilder aggregateSnapshotBuilder;
+    private final BrokerStateSnapshotBuilder brokerSnapshotBuilder;
+    private final ReconciliationTimestampHolder reconciliationTimestampHolder;
+    private final RunReconciliationCache reconciliationCache;
+    private final RunPersistenceService runPersistenceService;
 
     /** In-memory run state — the heartbeat of the orchestrator. */
     private final RunCache runCache;
@@ -133,6 +151,14 @@ public class RunOrchestrator implements TickListener {
     private final ConcurrentHashMap<UUID, PendingSquareOff> pendingSquareOffs = new ConcurrentHashMap<>();
     /** Runs halted after an unrecoverable evaluation error — prevents log spam on every tick. */
     private final Set<UUID> haltedRuns = ConcurrentHashMap.newKeySet();
+
+    private final ConcurrentHashMap<UUID, EvalCoalescer> evalCoalescers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, AtomicBoolean> reconciliationInFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, ReconciliationTrigger> pendingReconciliationTriggers =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Instant> lastOrderPlacementAt = new ConcurrentHashMap<>();
+
+    private record EvalCoalescer(AtomicBoolean inProgress, AtomicBoolean pending) {}
 
     /**
      * Sub-stage within entry/exit sequences. In-memory only — lost on restart.
@@ -195,7 +221,14 @@ public class RunOrchestrator implements TickListener {
             RollPairEntryPlanner rollPairEntryPlanner,
             PhaseSpreadContextFactory phaseSpreadContextFactory,
             RunCache runCache,
-            BrokerOrderUpdateResolver orderUpdateResolver) {
+            BrokerOrderUpdateResolver orderUpdateResolver,
+            ReconciliationService reconciliationService,
+            RecoveryPlanner recoveryPlanner,
+            RunAggregateSnapshotBuilder aggregateSnapshotBuilder,
+            BrokerStateSnapshotBuilder brokerSnapshotBuilder,
+            ReconciliationTimestampHolder reconciliationTimestampHolder,
+            RunReconciliationCache reconciliationCache,
+            RunPersistenceService runPersistenceService) {
         this.runRepository        = runRepository;
         this.legRepository        = legRepository;
         this.optionPairRepository = optionPairRepository;
@@ -215,13 +248,20 @@ public class RunOrchestrator implements TickListener {
         this.phaseSpreadContextFactory = phaseSpreadContextFactory;
         this.runCache             = runCache;
         this.orderUpdateResolver  = orderUpdateResolver;
+        this.reconciliationService = reconciliationService;
+        this.recoveryPlanner       = recoveryPlanner;
+        this.aggregateSnapshotBuilder = aggregateSnapshotBuilder;
+        this.brokerSnapshotBuilder    = brokerSnapshotBuilder;
+        this.reconciliationTimestampHolder = reconciliationTimestampHolder;
+        this.reconciliationCache = reconciliationCache;
+        this.runPersistenceService = runPersistenceService;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
 
     @PostConstruct
     public void loadLiveRunsAtStartup() {
-        List<Run> liveRuns = runRepository.findByStatusIn(LIVE_STATUSES);
+        List<Run> liveRuns = runRepository.findByStatusIn(RunStatus.liveStatuses());
         log.info("RunOrchestrator: loading {} live run(s) from database", liveRuns.size());
         for (Run run : liveRuns) {
             try {
@@ -240,6 +280,7 @@ public class RunOrchestrator implements TickListener {
      * while {@code RunOrchestrator} is still initialising.
      */
     @EventListener(ApplicationReadyEvent.class)
+    @Order(2)
     public void registerSubscriptionsForLoadedRuns() {
         for (RunCache.RunSnapshot snapshot : runCache.all()) {
             try {
@@ -249,6 +290,32 @@ public class RunOrchestrator implements TickListener {
                         snapshot.run().id(), e.getMessage(), e);
             }
         }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    @Order(3)
+    public void runStartupReconciliation() {
+        log.info("RunOrchestrator: startup reconciliation for {} cached run(s)", runCache.size());
+        for (RunCache.RunSnapshot snapshot : runCache.all()) {
+            reconciliationService.requestReconciliation(
+                    snapshot.run().id(), ReconciliationTrigger.STARTUP);
+        }
+    }
+
+    @EventListener
+    public void onRunCreated(RunCreatedEvent event) {
+        UUID runId = event.runId();
+        executorFor(runId).submit(() -> {
+            Run run = runRepository.findById(runId).orElse(null);
+            if (run == null || !RunStatus.liveStatuses().contains(run.status())) {
+                return;
+            }
+            loadRunIntoCache(run);
+            List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
+            List<OptionPair> pairs = optionPairRepository.findByRunId(runId);
+            registerSubscriptions(run, legs, pairs);
+            log.info("RunOrchestrator: registered newly created runId={} status={}", runId, run.status());
+        });
     }
 
     private void loadRunIntoCache(Run run) {
@@ -305,10 +372,49 @@ public class RunOrchestrator implements TickListener {
      */
     @Override
     public void onTick(Quote quote) {
+        Instrument instrument = quote.instrument();
+        if (!subscriptionRegistry.isSubscribed(instrument)) {
+            return;
+        }
+
         for (RunCache.RunSnapshot snapshot : runCache.all()) {
             if (!EVALUABLE_STATUSES.contains(snapshot.run().status())) continue;
             UUID runId = snapshot.run().id();
-            executorFor(runId).submit(() -> evaluateRunOnTick(runId));
+            if (!subscriptionRegistry.runSubscribesTo(runId, instrument)) continue;
+
+            EvalCoalescer coalescer = evalCoalescerFor(runId);
+            if (!coalescer.inProgress().compareAndSet(false, true)) {
+                coalescer.pending().set(true);
+                continue;
+            }
+            executorFor(runId).submit(() -> {
+                try {
+                    evaluateRunOnTick(runId);
+                } finally {
+                    afterEvalCoalesced(runId);
+                }
+            });
+        }
+    }
+
+    private EvalCoalescer evalCoalescerFor(UUID runId) {
+        return evalCoalescers.computeIfAbsent(
+                runId, id -> new EvalCoalescer(new AtomicBoolean(false), new AtomicBoolean(false)));
+    }
+
+    private void afterEvalCoalesced(UUID runId) {
+        EvalCoalescer coalescer = evalCoalescers.get(runId);
+        if (coalescer == null) return;
+        if (coalescer.pending().compareAndSet(true, false)) {
+            executorFor(runId).submit(() -> {
+                try {
+                    evaluateRunOnTick(runId);
+                } finally {
+                    afterEvalCoalesced(runId);
+                }
+            });
+        } else {
+            coalescer.inProgress().set(false);
         }
     }
 
@@ -380,27 +486,40 @@ public class RunOrchestrator implements TickListener {
 
     // ── Scheduled entry handling ──────────────────────────────────────────
 
-    private void handleScheduledEntry(Run run) {
+    /**
+     * @return true if entry proceeded (orders may still be placing); false if failed and recorded
+     */
+    private boolean handleScheduledEntry(Run run, ScheduledTaskFiredEvent event) {
         if (run.status() != RunStatus.SCHEDULED) {
             log.warn("RunOrchestrator: scheduled ENTRY ignored for runId={} status={}", run.id(), run.status());
-            return;
+            return false;
         }
 
         Optional<com.recurrentsolution.trading.domain.session.BrokerSession> sessionOpt =
                 sessionRepository.findActiveSession();
         if (sessionOpt.isEmpty()) {
             log.warn("RunOrchestrator: no active broker session — cannot enter runId={}", run.id());
-            return;
+            failScheduledEntry(run, event, EntryFailureMessages.brokerSessionMissing());
+            return false;
         }
         UUID sessionId = sessionOpt.get().id();
 
-        run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "Entry task fired");
-        run.linkBrokerSession(sessionId);
-
         PhaseSpreadConfig config = run.configSnapshot();
         List<SensexOptionInstrument> chain = instrumentMasterService.loadSensexOptions(run.expiryDate());
-        SpreadLegSelection selection = strikeSelectionService.selectSpread(config, chain);
-        EnterSpreadEntryPlanner.Plan plan = enterSpreadEntryPlanner.plan(run, selection);
+        SpreadLegSelection selection;
+        EnterSpreadEntryPlanner.Plan plan;
+        try {
+            selection = strikeSelectionService.selectSpread(config, chain);
+            plan = enterSpreadEntryPlanner.plan(run, selection);
+        } catch (Exception e) {
+            log.warn("RunOrchestrator: scheduled entry preparation failed runId={}: {}",
+                    run.id(), e.getMessage());
+            failScheduledEntry(run, event, e);
+            return false;
+        }
+
+        run.transitionTo(RunStatus.ENTRY_IN_PROGRESS, "SCHEDULER", "Entry task fired");
+        run.linkBrokerSession(sessionId);
 
         List<Leg> legs = plan.legs();
         List<BrokerOrder> pendingOrders = new ArrayList<>();
@@ -422,6 +541,22 @@ public class RunOrchestrator implements TickListener {
         refreshRunCacheFromDb(run.id());
 
         log.info("RunOrchestrator: scheduled entry started runId={} legs={}", run.id(), legs.size());
+        return true;
+    }
+
+    private void failScheduledEntry(Run run, ScheduledTaskFiredEvent event, Throwable cause) {
+        failScheduledEntry(run, event, EntryFailureMessages.from(cause));
+    }
+
+    private void failScheduledEntry(Run run, ScheduledTaskFiredEvent event, String message) {
+        run.recordEntryFailure(message);
+        run.forceComplete(Instant.now(), "SYSTEM", message);
+        persistRunStateTransitions(run);
+        auditRepository.save(AuditEvent.scheduledEntryFailed(run.id(), message));
+        markScheduledTaskCompleted(event);
+        tearDownRunRuntime(run.id());
+        log.warn("RunOrchestrator: scheduled entry failed — run COMPLETED runId={} reason={}",
+                run.id(), message);
     }
 
     // ── Tick-driven entry handling ────────────────────────────────────────
@@ -557,10 +692,14 @@ public class RunOrchestrator implements TickListener {
             log.debug("RunOrchestrator: runId={} already SQUARING_OFF, skipping", run.id());
             return;
         }
-        if (run.status() != RunStatus.ACTIVE) {
+        if (run.status() != RunStatus.ACTIVE
+                && run.status() != RunStatus.RECOVERY_PENDING
+                && run.status() != RunStatus.DEGRADED) {
             log.warn("RunOrchestrator: SquareOff ignored for runId={} status={}", run.id(), run.status());
             return;
         }
+
+        haltedRuns.remove(run.id());
 
         run.transitionTo(RunStatus.SQUARING_OFF, "TICK_EVALUATION", reason);
         persistRunStateTransitions(run);
@@ -576,13 +715,390 @@ public class RunOrchestrator implements TickListener {
         beginSquareOff(run, snapshot);
     }
 
-    // ── Recovery handling ─────────────────────────────────────────────────
+    // ── Reconciliation & recovery execution ───────────────────────────────
+
+    @EventListener
+    public void onReconciliationRequested(ReconciliationRequestedEvent event) {
+        UUID runId = event.runId();
+        AtomicBoolean inFlight = reconciliationInFlight.computeIfAbsent(runId, id -> new AtomicBoolean(false));
+        if (!inFlight.compareAndSet(false, true)) {
+            pendingReconciliationTriggers.put(runId, event.trigger());
+            return;
+        }
+
+        executorFor(runId).submit(() -> {
+            try {
+                ReconciliationTrigger trigger = event.trigger();
+                while (true) {
+                    pendingReconciliationTriggers.remove(runId);
+                    try {
+                        handleReconciliation(runId, trigger);
+                    } catch (Exception e) {
+                        log.error("RunOrchestrator: reconciliation failed runId={} trigger={}",
+                                runId, trigger, e);
+                    }
+                    ReconciliationTrigger pending = pendingReconciliationTriggers.remove(runId);
+                    if (pending == null) {
+                        break;
+                    }
+                    trigger = pending;
+                }
+            } finally {
+                inFlight.set(false);
+                ReconciliationTrigger pending = pendingReconciliationTriggers.remove(runId);
+                if (pending != null) {
+                    reconciliationService.requestReconciliation(runId, pending);
+                }
+            }
+        });
+    }
+
+    private void handleReconciliation(UUID runId, ReconciliationTrigger trigger) {
+        if (trigger == ReconciliationTrigger.POST_EXECUTION && isWithinPostExecutionGrace(runId)) {
+            log.debug("RunOrchestrator: skipping POST_EXECUTION reconciliation within grace runId={}", runId);
+            return;
+        }
+        Run run = runRepository.findById(runId).orElse(null);
+        if (run == null || run.status() == RunStatus.COMPLETED) {
+            return;
+        }
+
+        RunAggregateSnapshot aggregate = aggregateSnapshotBuilder.build(run);
+        BrokerStateSnapshot broker;
+        try {
+            broker = brokerSnapshotBuilder.buildForLegs(aggregate.legs());
+        } catch (Exception e) {
+            log.error("RunOrchestrator: broker snapshot failed runId={}: {}", runId, e.getMessage());
+            return;
+        }
+
+        ReconciliationResult result = reconciliationService.reconcile(aggregate, broker);
+        reconciliationTimestampHolder.record(result.comparedAt());
+        reconciliationCache.put(runId, result);
+
+        String triggerName = trigger.name();
+        if (result.isMatched()) {
+            auditRepository.save(AuditEvent.reconciliationMatched(runId, triggerName));
+            log.debug("RunOrchestrator: reconciliation MATCHED runId={} trigger={}", runId, trigger);
+            if (run.status() == RunStatus.RECOVERY_PENDING) {
+                run.transitionTo(RunStatus.ACTIVE, "RECONCILIATION", "Drift resolved");
+                persistRunStateTransitions(run);
+                refreshRunCacheFromDb(runId);
+            }
+            return;
+        }
+
+        auditRepository.save(AuditEvent.reconciliationMismatch(
+                runId, triggerName, result.mismatches().size()));
+        log.warn("RunOrchestrator: reconciliation MISMATCH runId={} trigger={} count={}",
+                runId, trigger, result.mismatches().size());
+
+        if (run.status() != RunStatus.RECOVERY_PENDING
+                && run.status() != RunStatus.MANUAL_INTERVENTION_REQUIRED) {
+            run.transitionTo(RunStatus.RECOVERY_PENDING, "RECONCILIATION",
+                    "Broker drift detected: " + result.mismatches().size() + " mismatch(es)");
+            run.recordRecoveryAttempt("Reconciliation " + triggerName);
+            persistRunStateTransitions(run);
+            aggregate = aggregateSnapshotBuilder.build(run);
+        }
+
+        boolean shouldExecuteRecovery = trigger == ReconciliationTrigger.MANUAL_RECOVERY
+                || trigger == ReconciliationTrigger.POST_EXECUTION;
+
+        if (!shouldExecuteRecovery) {
+            log.info("RunOrchestrator: mismatch recorded for runId={} trigger={} — awaiting user recovery",
+                    runId, trigger);
+            return;
+        }
+
+        RecoveryPlan plan = recoveryPlanner.plan(result, aggregate, trigger);
+        RunCache.RunSnapshot snapshot = runCache.get(runId).orElse(
+                new RunCache.RunSnapshot(run, aggregate.legs(), List.of()));
+        executeRecoveryPlan(snapshot, plan, broker);
+
+        if (trigger == ReconciliationTrigger.MANUAL_RECOVERY) {
+            finalizeManualRecovery(runId);
+        }
+    }
+
+    private void finalizeManualRecovery(UUID runId) {
+        Run run = runRepository.findById(runId).orElse(null);
+        if (run == null || run.status() == RunStatus.COMPLETED) {
+            return;
+        }
+
+        RunAggregateSnapshot aggregate = aggregateSnapshotBuilder.build(run);
+        BrokerStateSnapshot broker;
+        try {
+            broker = brokerSnapshotBuilder.buildForLegs(aggregate.legs());
+        } catch (Exception e) {
+            log.error("RunOrchestrator: post-recovery reconcile failed runId={}: {}", runId, e.getMessage());
+            return;
+        }
+
+        ReconciliationResult result = reconciliationService.reconcile(aggregate, broker);
+        reconciliationCache.put(runId, result);
+
+        if (result.isMatched() && run.status() == RunStatus.RECOVERY_PENDING) {
+            run.transitionTo(RunStatus.ACTIVE, "RECONCILIATION", "Manual recovery resolved drift");
+            persistRunStateTransitions(run);
+            refreshRunCacheFromDb(runId);
+            auditRepository.save(AuditEvent.reconciliationMatched(runId, "MANUAL_RECOVERY"));
+            log.info("RunOrchestrator: manual recovery succeeded runId={}", runId);
+        }
+    }
+
+    private void executeRecoveryPlan(
+            RunCache.RunSnapshot snapshot,
+            RecoveryPlan plan,
+            BrokerStateSnapshot broker) {
+        if (plan.isEmpty()) return;
+
+        Run run = snapshot.run();
+        for (RecoveryStep step : plan.steps()) {
+            try {
+                executeRecoveryStep(run, snapshot, step, broker);
+                auditRepository.save(AuditEvent.recoveryStepExecuted(
+                        run.id(), step.type().name(), step.description()));
+            } catch (Exception e) {
+                log.error("RunOrchestrator: recovery step {} failed runId={}: {}",
+                        step.type(), run.id(), e.getMessage(), e);
+                run.transitionTo(RunStatus.DEGRADED, "RECOVERY_FAILED", step.type().name());
+                persistRunStateTransitions(run);
+                break;
+            }
+        }
+
+        refreshRunCacheFromDb(run.id());
+    }
+
+    private void executeRecoveryStep(
+            Run run,
+            RunCache.RunSnapshot snapshot,
+            RecoveryStep step,
+            BrokerStateSnapshot broker) {
+        switch (step.type()) {
+            case SYNC_STATUS -> executeSyncStatus(run, step, broker);
+            case IMPORT_POSITION -> executeImportPosition(run, step, broker);
+            case IMPORT_ORDER -> executeImportOrder(run, step, broker);
+            case SYNC_QUANTITY -> executeSyncQuantity(run, step, broker);
+            case MARK_COMPLETED -> executeMarkCompleted(run, snapshot);
+            case REBUILD_MEMORY -> refreshRunCacheFromDb(run.id());
+            case MANUAL_INTERVENTION -> executeManualIntervention(run);
+            case CLOSE_ORPHAN_POSITION -> log.warn(
+                    "RunOrchestrator: CLOSE_ORPHAN_POSITION not automated runId={}", run.id());
+        }
+    }
+
+    private void executeSyncStatus(Run run, RecoveryStep step, BrokerStateSnapshot broker) {
+        String brokerOrderId = step.params().get("brokerOrderId");
+        if (brokerOrderId != null) {
+            syncOrderByBrokerId(run.id(), brokerOrderId, broker);
+            return;
+        }
+
+        for (BrokerOrder order : orderRepository.findByRunIdOrderByCreatedAt(run.id())) {
+            if (order.isTerminal() || order.brokerOrderId() == null) continue;
+            syncOrderByBrokerId(run.id(), order.brokerOrderId(), broker);
+        }
+
+        for (BrokerOrder order : orderRepository.findByRunIdOrderByCreatedAt(run.id())) {
+            if (order.status() != BrokerOrderStatus.PENDING_PLACEMENT
+                    && order.status() != BrokerOrderStatus.PLACEMENT_FAILED) {
+                continue;
+            }
+            String tag = buildClientTag(order.id());
+            brokerClient.fetchOrderByTag(tag).ifPresent(response -> {
+                if (order.brokerOrderId() == null) {
+                    order.recordPlaced(response.brokerOrderId(), Instant.now());
+                    persistOrder(order);
+                }
+                if (OrderTransitionHelper.applyTransition(order, response)) {
+                    persistOrder(order);
+                    advanceLegsAfterOrderSync(order);
+                }
+            });
+        }
+    }
+
+    private void syncOrderByBrokerId(UUID runId, String brokerOrderId, BrokerStateSnapshot broker) {
+        BrokerOrder order = orderRepository.findByRunIdOrderByCreatedAt(runId).stream()
+                .filter(o -> brokerOrderId.equals(o.brokerOrderId()))
+                .findFirst()
+                .orElse(null);
+        if (order == null || order.isTerminal()) return;
+
+        BrokerOrderSnapshot brokerSnap = broker.orders().stream()
+                .filter(o -> brokerOrderId.equals(o.brokerOrderId()))
+                .findFirst()
+                .orElse(null);
+
+        if (brokerSnap != null) {
+            if (OrderTransitionHelper.applyTransition(order, brokerSnap)) {
+                persistOrder(order);
+                advanceLegsAfterOrderSync(order);
+            }
+            return;
+        }
+
+        try {
+            BrokerClient.OrderStatusResponse response = brokerClient.fetchOrderStatus(brokerOrderId);
+            if (OrderTransitionHelper.applyTransition(order, response)) {
+                persistOrder(order);
+                advanceLegsAfterOrderSync(order);
+            }
+        } catch (Exception e) {
+            log.warn("RunOrchestrator: fetchOrderStatus failed for {}: {}", brokerOrderId, e.getMessage());
+        }
+    }
+
+    private void executeImportPosition(Run run, RecoveryStep step, BrokerStateSnapshot broker) {
+        UUID legId = parseUuid(step.params().get("legId"));
+        Leg leg = legRepository.findByRunIdOrderByLegNumber(run.id()).stream()
+                .filter(l -> legId == null || l.id().equals(legId))
+                .findFirst()
+                .orElse(null);
+        if (leg == null) return;
+
+        BrokerPosition position = broker.positions().stream()
+                .filter(p -> p.token() == leg.instrument().token())
+                .filter(p -> p.side().equalsIgnoreCase(leg.side()))
+                .findFirst()
+                .orElse(null);
+        if (position == null) return;
+
+        if (leg.status() == LegStatus.PENDING) {
+            leg.recordEntryOrderPlaced(UUID.randomUUID());
+        }
+        if (leg.status() == LegStatus.ENTRY_ORDERED) {
+            Money avg = broker.orders().stream()
+                    .filter(o -> o.instrument() != null
+                            && o.instrument().token() == leg.instrument().token())
+                    .map(BrokerOrderSnapshot::averagePrice)
+                    .filter(p -> p != null && !p.isZero())
+                    .findFirst()
+                    .orElse(Money.ZERO);
+            leg.recordEntryFilled(avg, Instant.now());
+            persistLeg(leg);
+            log.info("RunOrchestrator: IMPORT_POSITION legId={} runId={}", leg.id(), run.id());
+        }
+    }
+
+    private void executeImportOrder(Run run, RecoveryStep step, BrokerStateSnapshot broker) {
+        String brokerOrderId = step.params().get("brokerOrderId");
+        if (brokerOrderId != null) {
+            BrokerOrderSnapshot snap = broker.orders().stream()
+                    .filter(o -> brokerOrderId.equals(o.brokerOrderId()))
+                    .findFirst()
+                    .orElse(null);
+            if (snap != null) {
+                linkOrUpdateOrderFromBroker(run, snap);
+            }
+            return;
+        }
+
+        for (BrokerOrder order : orderRepository.findByRunIdOrderByCreatedAt(run.id())) {
+            if (order.status() != BrokerOrderStatus.PENDING_PLACEMENT
+                    && order.status() != BrokerOrderStatus.PLACEMENT_FAILED) {
+                continue;
+            }
+            brokerClient.fetchOrderByTag(buildClientTag(order.id()))
+                    .ifPresent(response -> {
+                        order.recordPlaced(response.brokerOrderId(), Instant.now());
+                        OrderTransitionHelper.applyTransition(order, response);
+                        persistOrder(order);
+                    });
+        }
+    }
+
+    private void linkOrUpdateOrderFromBroker(Run run, BrokerOrderSnapshot snap) {
+        BrokerOrder existing = orderRepository.findByRunIdOrderByCreatedAt(run.id()).stream()
+                .filter(o -> snap.brokerOrderId().equals(o.brokerOrderId()))
+                .findFirst()
+                .orElse(null);
+        if (existing != null) {
+            OrderTransitionHelper.applyTransition(existing, snap);
+            persistOrder(existing);
+            return;
+        }
+        log.warn("RunOrchestrator: EXTRA_ORDER {} on runId={} — manual review may be required",
+                snap.brokerOrderId(), run.id());
+    }
+
+    private void executeSyncQuantity(Run run, RecoveryStep step, BrokerStateSnapshot broker) {
+        UUID legId = parseUuid(step.params().get("legId"));
+        if (legId == null) return;
+
+        Leg leg = legRepository.findByRunIdOrderByLegNumber(run.id()).stream()
+                .filter(l -> l.id().equals(legId))
+                .findFirst()
+                .orElse(null);
+        if (leg == null) return;
+
+        BrokerPosition position = broker.positions().stream()
+                .filter(p -> p.token() == leg.instrument().token())
+                .findFirst()
+                .orElse(null);
+        if (position == null) return;
+
+        for (BrokerOrder order : orderRepository.findByRunIdOrderByCreatedAt(run.id())) {
+            if (!order.legId().equals(leg.id()) || order.isTerminal()) continue;
+            BrokerOrderSnapshot brokerOrder = broker.orders().stream()
+                    .filter(o -> order.brokerOrderId() != null
+                            && order.brokerOrderId().equals(o.brokerOrderId()))
+                    .findFirst()
+                    .orElse(null);
+            if (brokerOrder != null && brokerOrder.filledQuantity() > order.filledQuantity()) {
+                OrderTransitionHelper.applyTransition(order, brokerOrder);
+                persistOrder(order);
+            }
+        }
+    }
+
+    private void executeMarkCompleted(Run run, RunCache.RunSnapshot snapshot) {
+        List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(run.id());
+        for (Leg leg : legs) {
+            if (leg.isClosed() || leg.isFailed()) continue;
+            if (leg.status() == LegStatus.EXIT_ORDERED) {
+                leg.recordExitFilled(Money.ZERO, Instant.now());
+            } else if (leg.status() == LegStatus.ACTIVE) {
+                leg.transitionTo(LegStatus.FAILED);
+            }
+            persistLeg(leg);
+        }
+        if (run.status() != RunStatus.COMPLETED) {
+            completeRun(run, legs);
+        }
+    }
+
+    private void executeManualIntervention(Run run) {
+        if (run.status() != RunStatus.MANUAL_INTERVENTION_REQUIRED) {
+            run.transitionTo(RunStatus.MANUAL_INTERVENTION_REQUIRED,
+                    "RECONCILIATION", "Unresolvable broker drift");
+            persistRunStateTransitions(run);
+            haltRunEvaluation(run.id(), "Reconciliation requires manual intervention");
+        }
+    }
+
+    private void requestPostExecutionReconciliation(UUID runId) {
+        reconciliationService.requestReconciliation(runId, ReconciliationTrigger.POST_EXECUTION);
+    }
+
+    private static UUID parseUuid(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // ── Recovery handling (order failure) ─────────────────────────────────
 
     private void handleRecovery(RunCache.RunSnapshot snapshot, RecoveryAction action) {
         Run run = snapshot.run();
         run.transitionTo(RunStatus.RECOVERY_PENDING, "ORDER_FAILURE", action.reason());
         run.recordRecoveryAttempt(action.reason());
-        syncRunVersionFromDb(run);
         persistRunStateTransitions(run);
         runCache.put(run, snapshot.legs(), snapshot.pairs());
         auditRepository.save(AuditEvent.recoveryStarted(run.id(), run.recoveryAttempts(), action.reason()));
@@ -603,12 +1119,14 @@ public class RunOrchestrator implements TickListener {
             order.recordPlaced(brokerOrderId, Instant.now());
             leg.recordEntryOrderPlaced(order.id());
             persistLegAndOrder(leg, order);
+            lastOrderPlacementAt.put(run.id(), Instant.now());
             auditRepository.save(AuditEvent.orderPlaced(
                     run.id(), leg.id(), brokerOrderId,
                     order.instrument().tradingSymbol(),
                     order.transactionSide().name(), order.quantity()));
             log.info("RunOrchestrator: entry order placed runId={} legId={} brokerOrderId={}",
                      run.id(), leg.id(), brokerOrderId);
+            requestPostExecutionReconciliation(run.id());
         } catch (Exception e) {
             log.error("RunOrchestrator: entry order FAILED runId={} legId={}: {}",
                       run.id(), leg.id(), e.getMessage(), e);
@@ -629,12 +1147,14 @@ public class RunOrchestrator implements TickListener {
             order.recordPlaced(brokerOrderId, Instant.now());
             leg.recordExitOrderPlaced(order.id());
             persistLegAndOrder(leg, order);
+            lastOrderPlacementAt.put(run.id(), Instant.now());
             auditRepository.save(AuditEvent.orderPlaced(
                     run.id(), leg.id(), brokerOrderId,
                     order.instrument().tradingSymbol(),
                     order.transactionSide().name(), order.quantity()));
             log.info("RunOrchestrator: exit order placed runId={} legId={} brokerOrderId={}",
                      run.id(), leg.id(), brokerOrderId);
+            requestPostExecutionReconciliation(run.id());
         } catch (Exception e) {
             log.error("RunOrchestrator: exit order FAILED runId={} legId={}: {}",
                       run.id(), leg.id(), e.getMessage(), e);
@@ -673,8 +1193,15 @@ public class RunOrchestrator implements TickListener {
         executorFor(runId).submit(() -> {
             RunCache.RunSnapshot snapshot = runCache.get(runId).orElse(null);
             if (snapshot == null) {
-                log.warn("RunOrchestrator: SquareOffRequestedEvent for unknown runId={}", runId);
-                return;
+                Run run = runRepository.findById(runId).orElse(null);
+                if (run == null) {
+                    log.warn("RunOrchestrator: SquareOffRequestedEvent for unknown runId={}", runId);
+                    return;
+                }
+                List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
+                List<OptionPair> pairs = optionPairRepository.findByRunId(runId);
+                runCache.put(run, legs, pairs);
+                snapshot = new RunCache.RunSnapshot(run, legs, pairs);
             }
             handleSquareOff(snapshot, event.reason() + " [manual by " + event.initiatedBy() + "]");
         });
@@ -720,10 +1247,6 @@ public class RunOrchestrator implements TickListener {
             return;
         }
 
-        scheduledTaskRepository.cancelByRunId(runId);
-        clearPendingOrderWork(runId);
-        haltedRuns.remove(runId);
-
         for (Leg leg : legs) {
             if (leg.isClosed() || leg.isFailed()) continue;
             leg.transitionTo(LegStatus.FAILED);
@@ -732,10 +1255,7 @@ public class RunOrchestrator implements TickListener {
 
         run.forceComplete(Instant.now(), initiatedBy, reason);
         persistRunStateTransitions(run);
-
-        subscriptionRegistry.unregister(runId);
-        runCache.evict(runId);
-        terminateExecutor(runId);
+        tearDownRunRuntime(runId);
 
         log.info("RunOrchestrator: run FORCE-COMPLETED runId={} by={}", runId, initiatedBy);
     }
@@ -758,11 +1278,17 @@ public class RunOrchestrator implements TickListener {
                 }
 
                 if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.ENTRY) {
-                    handleScheduledEntry(run);
+                    if (handleScheduledEntry(run, event)) {
+                        markScheduledTaskCompleted(event);
+                    }
                 } else if (event.taskType() == com.recurrentsolution.trading.domain.scheduler.TaskType.EXIT) {
                     if (run.status() != RunStatus.ACTIVE) {
                         log.warn("RunOrchestrator: EXIT task fired for runId={} but status is {}, skipping",
                                 runId, run.status());
+                        markScheduledTaskCompleted(event);
+                        if (run.status().isTerminal() || run.status().isFailureState()) {
+                            tearDownRunRuntime(runId);
+                        }
                         return;
                     }
 
@@ -776,11 +1302,26 @@ public class RunOrchestrator implements TickListener {
 
                     log.info("RunOrchestrator: initiating scheduled square-off for runId={}", runId);
                     handleSquareOff(snapshot, "Scheduled exit task fired");
+                    markScheduledTaskCompleted(event);
                 }
             } catch (Exception e) {
                 log.error("RunOrchestrator: error handling ScheduledTaskFiredEvent for runId={}", runId, e);
             }
         });
+    }
+
+    private void markScheduledTaskCompleted(ScheduledTaskFiredEvent event) {
+        scheduledTaskRepository.markFired(event.taskId(), Instant.now());
+        log.debug("RunOrchestrator: marked scheduled task FIRED id={} runId={}",
+                event.taskId(), event.runId());
+    }
+
+    private boolean isWithinPostExecutionGrace(UUID runId) {
+        Instant placedAt = lastOrderPlacementAt.get(runId);
+        if (placedAt == null) {
+            return false;
+        }
+        return Instant.now().isBefore(placedAt.plus(POST_EXECUTION_RECONCILIATION_GRACE));
     }
 
     /**
@@ -798,86 +1339,131 @@ public class RunOrchestrator implements TickListener {
         BrokerOrder order = orderRepository.findById(orderId).orElse(null);
         if (order == null) return;
 
+        if (order.brokerOrderId() == null
+                && event.brokerOrderId() != null
+                && !event.brokerOrderId().isBlank()) {
+            order.recordPlaced(event.brokerOrderId(), event.receivedAt());
+        }
+
+        boolean changed = OrderUpdateApplier.applyEventTransition(order, event);
+        if (changed) {
+            persistOrder(order);
+            persistOrderAudit(order);
+        } else if (order.isTerminal()) {
+            return;
+        }
+
+        advanceLegsAfterOrderSync(order);
+    }
+
+    /**
+     * Advance leg/run state after order status is persisted (WS path or reconciliation SYNC_STATUS).
+     */
+    private void advanceLegsAfterOrderSync(BrokerOrder order) {
         RunCache.RunSnapshot snapshot = runCache.get(order.runId()).orElse(null);
         if (snapshot == null) return;
 
         Run run = snapshot.run();
-        // Reload from DB — cache may be stale and OrderUpdateHandler may have
-        // already marked the order terminal before this async task runs.
         Leg leg = legRepository.findByRunIdOrderByLegNumber(run.id()).stream()
                 .filter(l -> l.id().equals(order.legId()))
                 .findFirst().orElse(null);
         if (leg == null) return;
 
-        String kiteStatus = event.kiteStatus().toUpperCase();
+        Instant at = order.filledAt() != null ? order.filledAt() : Instant.now();
+        Money avgPrice = order.averagePrice() != null && !order.averagePrice().isZero()
+                ? order.averagePrice() : Money.ZERO;
 
-        if ("COMPLETE".equals(kiteStatus)) {
-            Money avgPrice = order.averagePrice() != null && !order.averagePrice().isZero()
-                    ? order.averagePrice()
-                    : parseMoney(event.averagePrice());
-            if (!order.isTerminal()) {
-                order.recordFillUpdate(event.filledQuantity(), avgPrice, event.receivedAt());
-                persistOrder(order);
-            }
-
-            if (order.isEntryOrder() && leg.status() == LegStatus.ENTRY_ORDERED) {
-                leg.recordEntryFilled(avgPrice, event.receivedAt());
-                persistLeg(leg);
-                log.info("RunOrchestrator: leg ACTIVE runId={} legId={}", run.id(), leg.id());
-
-                List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
-                List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
-                runCache.put(run, updatedLegs, pairs);
-
-                if (advanceSequentialEntryOnFill(run, updatedLegs, pairs, avgPrice)) {
-                    return;
-                }
-                if (advanceRollOpeningOnEntryFill(run, leg, updatedLegs, pairs)) {
-                    return;
-                }
-                if (run.status() == RunStatus.ENTRY_IN_PROGRESS
-                        && pendingEntries.get(run.id()) == null
-                        && updatedLegs.size() >= 4
-                        && updatedLegs.stream().allMatch(l -> l.status() == LegStatus.ACTIVE)) {
-                    activateRunAfterEntry(run, updatedLegs, pairs, avgPrice);
-                }
-            } else if (order.isExitOrder() && leg.status() == LegStatus.EXIT_ORDERED) {
-                leg.recordExitFilled(avgPrice, event.receivedAt());
-                run.addRealisedPnl(leg.legPnl());
-                persistLeg(leg);
-                persistRunOnly(run);
-                log.info("RunOrchestrator: leg CLOSED runId={} legId={} pnl={}",
-                         run.id(), leg.id(), leg.legPnl());
-
-                List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
-                List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
-                runCache.put(run, updatedLegs, pairs);
-
-                if (advanceSquareOffOnExitFill(run, leg, updatedLegs, pairs)) {
-                    return;
-                }
-                if (advanceRollCloseOnExitFill(run, leg, updatedLegs, pairs)) {
-                    return;
-                }
-                if (advancePairCloseOnExitFill(run, leg, updatedLegs, pairs)) {
-                    return;
-                }
-                if (run.status() == RunStatus.SQUARING_OFF) {
-                    boolean allClosed = updatedLegs.stream()
-                            .filter(l -> l.status() != LegStatus.FAILED)
-                            .allMatch(Leg::isClosed);
-                    if (allClosed) {
-                        completeRun(run, updatedLegs);
-                    }
-                }
-            }
-
-        } else if ("REJECTED".equals(kiteStatus) && !order.isTerminal()) {
-            order.recordRejected(event.statusMessage());
-            persistOrder(order);
+        if (order.status() == BrokerOrderStatus.COMPLETE && order.isFullyFilled()) {
+            advanceLegOnCompleteFill(run, leg, order, avgPrice, at);
+        } else if (order.status() == BrokerOrderStatus.REJECTED) {
             log.warn("RunOrchestrator: order REJECTED runId={} legId={} reason={}",
-                     run.id(), leg.id(), event.statusMessage());
-            handleOrderFailure(run, order, event.statusMessage());
+                    run.id(), leg.id(), order.statusMessage());
+            handleOrderFailure(run, order, order.statusMessage());
+        } else if (order.status() == BrokerOrderStatus.CANCELLED) {
+            handleOrderCancelled(run, leg, order);
+        }
+    }
+
+    private void advanceLegOnCompleteFill(Run run, Leg leg, BrokerOrder order, Money avgPrice, Instant at) {
+        if (order.isEntryOrder() && leg.status() == LegStatus.ENTRY_ORDERED) {
+            leg.recordEntryFilled(avgPrice, at);
+            persistLeg(leg);
+            log.info("RunOrchestrator: leg ACTIVE runId={} legId={}", run.id(), leg.id());
+
+            List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
+            List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
+            runCache.put(run, updatedLegs, pairs);
+
+            if (advanceSequentialEntryOnFill(run, updatedLegs, pairs, avgPrice)) return;
+            if (advanceRollOpeningOnEntryFill(run, leg, updatedLegs, pairs)) return;
+            if (run.status() == RunStatus.ENTRY_IN_PROGRESS
+                    && pendingEntries.get(run.id()) == null
+                    && updatedLegs.size() >= 4
+                    && updatedLegs.stream().allMatch(l -> l.status() == LegStatus.ACTIVE)) {
+                activateRunAfterEntry(run, updatedLegs, pairs, avgPrice);
+            }
+        } else if (order.isExitOrder() && leg.status() == LegStatus.EXIT_ORDERED) {
+            leg.recordExitFilled(avgPrice, at);
+            run.addRealisedPnl(leg.legPnl());
+            persistLeg(leg);
+            persistRunOnly(run);
+            log.info("RunOrchestrator: leg CLOSED runId={} legId={} pnl={}",
+                    run.id(), leg.id(), leg.legPnl());
+
+            List<Leg> updatedLegs = legRepository.findByRunIdOrderByLegNumber(run.id());
+            List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
+            runCache.put(run, updatedLegs, pairs);
+
+            if (advanceSquareOffOnExitFill(run, leg, updatedLegs, pairs)) return;
+            if (advanceRollCloseOnExitFill(run, leg, updatedLegs, pairs)) return;
+            if (advancePairCloseOnExitFill(run, leg, updatedLegs, pairs)) return;
+            if (run.status() == RunStatus.SQUARING_OFF) {
+                boolean allClosed = updatedLegs.stream()
+                        .filter(l -> l.status() != LegStatus.FAILED)
+                        .allMatch(Leg::isClosed);
+                if (allClosed) {
+                    completeRun(run, updatedLegs);
+                }
+            }
+        }
+    }
+
+    private void handleOrderCancelled(Run run, Leg leg, BrokerOrder order) {
+        if (order.isExitOrder() && leg.status() == LegStatus.EXIT_ORDERED) {
+            leg.transitionTo(LegStatus.ACTIVE);
+            persistLeg(leg);
+            runCache.put(run, legRepository.findByRunIdOrderByLegNumber(run.id()),
+                    optionPairRepository.findByRunId(run.id()));
+            log.info("RunOrchestrator: exit cancelled — leg back to ACTIVE runId={} legId={}",
+                    run.id(), leg.id());
+        } else if (order.isEntryOrder() && leg.status() == LegStatus.ENTRY_ORDERED) {
+            leg.transitionTo(LegStatus.FAILED);
+            persistLeg(leg);
+            handleOrderFailure(run, order, "Entry order cancelled");
+        }
+    }
+
+    private void persistOrderAudit(BrokerOrder order) {
+        try {
+            AuditEvent audit = switch (order.status()) {
+                case COMPLETE -> AuditEvent.orderFilled(
+                        order.runId(), order.brokerOrderId(),
+                        order.instrument().tradingSymbol(),
+                        order.filledQuantity(), order.averagePrice());
+                case REJECTED -> AuditEvent.orderRejected(
+                        order.runId(), order.brokerOrderId(),
+                        order.instrument().tradingSymbol(), order.statusMessage());
+                default -> AuditEvent.reconciliationEvent(
+                        order.runId(),
+                        "Order status update: " + order.brokerOrderId() + " → " + order.status(),
+                        "INFO",
+                        "{\"brokerOrderId\":\"" + order.brokerOrderId()
+                        + "\",\"status\":\"" + order.status() + "\"}");
+            };
+            auditRepository.saveSurvivingRollback(audit);
+        } catch (Exception e) {
+            log.error("RunOrchestrator: failed to persist order audit for [{}]: {}",
+                    order.brokerOrderId(), e.getMessage());
         }
     }
 
@@ -886,6 +1472,13 @@ public class RunOrchestrator implements TickListener {
         if (run == null) return;
         List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(runId);
         List<OptionPair> pairs = optionPairRepository.findByRunId(runId);
+
+        Map<Instrument, Quote> quotes = new HashMap<>();
+        for (Leg leg : legs) {
+            quoteCache.get(leg.instrument()).ifPresent(q -> quotes.put(leg.instrument(), q));
+        }
+        run.updateUnrealisedPnl(calculateUnrealisedPnl(legs, quotes));
+
         runCache.put(run, legs, pairs);
     }
 
@@ -899,13 +1492,19 @@ public class RunOrchestrator implements TickListener {
         run.recordExit(Instant.now(), exitSpotPrice);
         run.transitionTo(RunStatus.COMPLETED, "ALL_LEGS_CLOSED", "All legs filled and closed");
         persistRunStateTransitions(run);
-
-        clearPendingOrderWork(run.id());
-        subscriptionRegistry.unregister(run.id());
-        runCache.evict(run.id());
-        terminateExecutor(run.id());
+        tearDownRunRuntime(run.id());
 
         log.info("RunOrchestrator: run COMPLETED runId={} realisedPnl={}", run.id(), run.realisedPnl());
+    }
+
+    private void tearDownRunRuntime(UUID runId) {
+        scheduledTaskRepository.cancelByRunId(runId);
+        clearPendingOrderWork(runId);
+        reconciliationCache.evict(runId);
+        haltedRuns.remove(runId);
+        subscriptionRegistry.unregister(runId);
+        runCache.evict(runId);
+        terminateExecutor(runId);
     }
 
     // ── Sequential order gating ───────────────────────────────────────────
@@ -1155,68 +1754,43 @@ public class RunOrchestrator implements TickListener {
         return false;
     }
 
-    // ── Persistence helpers (thin wrappers, each in its own @Transactional) ──
+    // ── Persistence helpers (delegate to RunPersistenceService for transactional AOP) ──
 
-    @Transactional
-    public void persistRunAndLegsAndOrders(Run run, List<Leg> legs, List<BrokerOrder> orders) {
-        syncRunVersionFromDb(run);
-        acknowledgePersistedRun(runRepository.save(run), run);
-        List<RunState> states = run.drainPendingStateTransitions();
-        if (!states.isEmpty()) runStateRepository.saveAll(states);
-        legRepository.saveAll(legs);
-        for (BrokerOrder o : orders) orderRepository.save(o);
+    private void persistRunAndLegsAndOrders(Run run, List<Leg> legs, List<BrokerOrder> orders) {
+        runPersistenceService.persistRunAndLegsAndOrders(run, legs, orders);
     }
 
-    @Transactional
-    public void persistRunAndLegsPairsAndOrders(
+    private void persistRunAndLegsPairsAndOrders(
             Run run, List<OptionPair> pairs, List<Leg> legs, List<BrokerOrder> orders) {
-        syncRunVersionFromDb(run);
-        acknowledgePersistedRun(runRepository.save(run), run);
-        List<RunState> states = run.drainPendingStateTransitions();
-        if (!states.isEmpty()) runStateRepository.saveAll(states);
-        optionPairRepository.saveAll(pairs);
-        legRepository.saveAll(legs);
-        for (BrokerOrder o : orders) orderRepository.save(o);
+        runPersistenceService.persistRunAndLegsPairsAndOrders(run, pairs, legs, orders);
     }
 
-    @Transactional
-    public void persistRunStateTransitions(Run run) {
-        syncRunVersionFromDb(run);
-        acknowledgePersistedRun(runRepository.save(run), run);
-        List<RunState> states = run.drainPendingStateTransitions();
-        if (!states.isEmpty()) runStateRepository.saveAll(states);
+    private void persistRunStateTransitions(Run run) {
+        runPersistenceService.persistRunStateTransitions(run);
     }
 
-    @Transactional
-    public void persistRunOnly(Run run) {
-        syncRunVersionFromDb(run);
-        acknowledgePersistedRun(runRepository.save(run), run);
+    private void persistRunOnly(Run run) {
+        runPersistenceService.persistRunOnly(run);
     }
 
-    private static void acknowledgePersistedRun(Run saved, Run target) {
-        target.acknowledgePersistedVersion(saved.version());
+    private void persistLeg(Leg leg) {
+        runPersistenceService.persistLeg(leg);
     }
 
-    /** Re-read optimistic-lock version after a prior persist in another transaction. */
-    private void syncRunVersionFromDb(Run run) {
-        runRepository.findById(run.id())
-                .ifPresent(fresh -> run.acknowledgePersistedVersion(fresh.version()));
+    private void persistOrder(BrokerOrder order) {
+        try {
+            runPersistenceService.persistOrder(order);
+        } catch (OptimisticLockingFailureException e) {
+            log.warn("RunOrchestrator: optimistic lock on orderId={} — re-reading and retrying once",
+                    order.id());
+            orderRepository.findById(order.id()).ifPresent(fresh ->
+                    order.acknowledgePersistedVersion(fresh.version()));
+            runPersistenceService.persistOrder(order);
+        }
     }
 
-    @Transactional
-    public void persistLeg(Leg leg) {
-        legRepository.save(leg);
-    }
-
-    @Transactional
-    public void persistOrder(BrokerOrder order) {
-        orderRepository.save(order);
-    }
-
-    @Transactional
-    public void persistLegAndOrder(Leg leg, BrokerOrder order) {
-        legRepository.save(leg);
-        orderRepository.save(order);
+    private void persistLegAndOrder(Leg leg, BrokerOrder order) {
+        runPersistenceService.persistLegAndOrder(leg, order);
     }
 
     // ── Utility helpers ───────────────────────────────────────────────────
@@ -1387,16 +1961,12 @@ public class RunOrchestrator implements TickListener {
         return isPhaseSpreadRun(run) ? ProductType.NRML : ProductType.MIS;
     }
 
-    @Transactional
-    public void persistRollOpening(Run run, OptionPair pair, List<Leg> newLegs, List<BrokerOrder> orders) {
-        optionPairRepository.save(pair);
-        legRepository.saveAll(newLegs);
-        for (BrokerOrder o : orders) orderRepository.save(o);
+    private void persistRollOpening(Run run, OptionPair pair, List<Leg> newLegs, List<BrokerOrder> orders) {
+        runPersistenceService.persistRollOpening(run, pair, newLegs, orders);
     }
 
-    @Transactional
-    public void persistPair(OptionPair pair) {
-        optionPairRepository.save(pair);
+    private void persistPair(OptionPair pair) {
+        runPersistenceService.persistPair(pair);
     }
 
     private Money calculateUnrealisedPnl(List<Leg> legs, Map<Instrument, Quote> quotes) {
@@ -1422,6 +1992,10 @@ public class RunOrchestrator implements TickListener {
     private void terminateExecutor(UUID runId) {
         ExecutorService exec = runExecutors.remove(runId);
         if (exec != null) exec.shutdown();
+        evalCoalescers.remove(runId);
+        reconciliationInFlight.remove(runId);
+        pendingReconciliationTriggers.remove(runId);
+        lastOrderPlacementAt.remove(runId);
     }
 
     /**
@@ -1429,7 +2003,7 @@ public class RunOrchestrator implements TickListener {
      * Uses the first 20 hex chars of the order UUID.
      */
     private String buildClientTag(UUID orderId) {
-        return orderId.toString().replace("-", "").substring(0, 20);
+        return ClientOrderTag.fromOrderId(orderId);
     }
 
     private Money parseMoney(String value) {

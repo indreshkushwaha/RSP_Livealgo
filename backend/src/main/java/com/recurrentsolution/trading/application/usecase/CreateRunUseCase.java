@@ -12,9 +12,11 @@ import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.strategy.StrategyNames;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.domain.strategy.config.StrategyType;
+import com.recurrentsolution.trading.runtime.event.RunCreatedEvent;
 import com.recurrentsolution.trading.runtime.orchestrator.StrategyRegistry;
 import com.recurrentsolution.trading.runtime.scheduler.RunSchedulerService;
 import com.recurrentsolution.trading.shared.exception.InvalidRequestException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +34,7 @@ public class CreateRunUseCase {
     private final StrategySnapshotService strategySnapshotService;
     private final RunSchedulerService runSchedulerService;
     private final StrategyRegistry strategyRegistry;
+    private final ApplicationEventPublisher eventPublisher;
 
     public CreateRunUseCase(
             RunRepository runRepository,
@@ -39,13 +42,15 @@ public class CreateRunUseCase {
             AuditEventRepository auditEventRepository,
             StrategySnapshotService strategySnapshotService,
             RunSchedulerService runSchedulerService,
-            StrategyRegistry strategyRegistry) {
+            StrategyRegistry strategyRegistry,
+            ApplicationEventPublisher eventPublisher) {
         this.runRepository = Objects.requireNonNull(runRepository);
         this.runStateRepository = Objects.requireNonNull(runStateRepository);
         this.auditEventRepository = Objects.requireNonNull(auditEventRepository);
         this.strategySnapshotService = Objects.requireNonNull(strategySnapshotService);
         this.runSchedulerService = Objects.requireNonNull(runSchedulerService);
         this.strategyRegistry = Objects.requireNonNull(strategyRegistry);
+        this.eventPublisher = Objects.requireNonNull(eventPublisher);
     }
 
     @Transactional
@@ -88,6 +93,7 @@ public class CreateRunUseCase {
 
         runSchedulerService.registerScheduledTasks(saved, configSnapshot);
 
+        eventPublisher.publishEvent(new RunCreatedEvent(saved.id()));
         return RunResponse.from(saved);
     }
 
@@ -106,6 +112,7 @@ public class CreateRunUseCase {
         runStateRepository.saveAll(saved.drainPendingStateTransitions());
         auditEventRepository.save(AuditEvent.runCreated(saved.id(), saved.strategyName(), createdBy));
 
+        eventPublisher.publishEvent(new RunCreatedEvent(saved.id()));
         return RunResponse.from(saved);
     }
 }

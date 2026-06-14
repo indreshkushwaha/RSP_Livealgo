@@ -53,7 +53,8 @@ public class Run {
     // ── Allowed state transitions (the state machine) ─────────────────────
     private static final Map<RunStatus, Set<RunStatus>> VALID_TRANSITIONS = Map.of(
         RunStatus.SCHEDULED,                   EnumSet.of(RunStatus.ENTRY_IN_PROGRESS),
-        RunStatus.ENTRY_IN_PROGRESS,           EnumSet.of(RunStatus.ACTIVE, RunStatus.RECOVERY_PENDING),
+        RunStatus.ENTRY_IN_PROGRESS,           EnumSet.of(
+                RunStatus.ACTIVE, RunStatus.RECOVERY_PENDING, RunStatus.MANUAL_INTERVENTION_REQUIRED),
         RunStatus.AWAITING_ENTRY,              EnumSet.of(RunStatus.ACTIVE),
         RunStatus.ACTIVE,                      EnumSet.of(RunStatus.SQUARING_OFF, RunStatus.RECOVERY_PENDING),
         RunStatus.SQUARING_OFF,                EnumSet.of(RunStatus.COMPLETED, RunStatus.RECOVERY_PENDING),
@@ -399,6 +400,14 @@ public class Run {
     public void recordRecoveryAttempt(String reason) {
         this.recoveryAttempts++;
         this.failureReason = reason;
+        this.updatedAt     = Instant.now();
+    }
+
+    /**
+     * Record why scheduled or immediate entry could not proceed. Does not increment recovery attempts.
+     */
+    public void recordEntryFailure(String reason) {
+        this.failureReason = Objects.requireNonNull(reason, "reason must not be null");
         this.updatedAt     = Instant.now();
     }
 

@@ -3,7 +3,10 @@ package com.recurrentsolution.trading.application.usecase;
 import com.recurrentsolution.trading.application.dto.AuditEventResponse;
 import com.recurrentsolution.trading.application.dto.BrokerOrderResponse;
 import com.recurrentsolution.trading.application.dto.LegResponse;
+import com.recurrentsolution.trading.application.dto.ReconciliationStatusResponse;
 import com.recurrentsolution.trading.application.dto.RunResponse;
+import com.recurrentsolution.trading.domain.reconciliation.ReconciliationResult;
+import com.recurrentsolution.trading.runtime.reconciliation.RunReconciliationCache;
 import com.recurrentsolution.trading.application.port.AuditEventRepository;
 import com.recurrentsolution.trading.application.port.BrokerOrderRepository;
 import com.recurrentsolution.trading.application.port.LegRepository;
@@ -14,6 +17,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -42,16 +46,19 @@ public class RunQueryService {
     private final LegRepository          legRepository;
     private final BrokerOrderRepository  brokerOrderRepository;
     private final AuditEventRepository   auditEventRepository;
+    private final RunReconciliationCache reconciliationCache;
 
     public RunQueryService(
             RunRepository runRepository,
             LegRepository legRepository,
             BrokerOrderRepository brokerOrderRepository,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            RunReconciliationCache reconciliationCache) {
         this.runRepository        = Objects.requireNonNull(runRepository);
         this.legRepository        = Objects.requireNonNull(legRepository);
         this.brokerOrderRepository = Objects.requireNonNull(brokerOrderRepository);
         this.auditEventRepository = Objects.requireNonNull(auditEventRepository);
+        this.reconciliationCache  = Objects.requireNonNull(reconciliationCache);
     }
 
     /**
@@ -100,6 +107,20 @@ public class RunQueryService {
      *
      * @throws EntityNotFoundException if the run does not exist
      */
+    /**
+     * Last cached reconciliation compare result for a run.
+     * Returns MATCHED with no mismatches if reconciliation has not run yet.
+     */
+    public ReconciliationStatusResponse findReconciliationStatus(UUID runId) {
+        if (runRepository.findById(runId).isEmpty()) {
+            throw new EntityNotFoundException("Run", runId);
+        }
+        return reconciliationCache.get(runId)
+                .map(ReconciliationStatusResponse::from)
+                .orElseGet(() -> ReconciliationStatusResponse.from(
+                        ReconciliationResult.matched(Instant.now())));
+    }
+
     public List<BrokerOrderResponse> findOrdersByRunId(UUID runId) {
         if (runRepository.findById(runId).isEmpty()) {
             throw new EntityNotFoundException("Run", runId);

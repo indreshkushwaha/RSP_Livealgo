@@ -1,5 +1,7 @@
 package com.recurrentsolution.trading.domain.run;
 
+import java.util.List;
+
 /**
  * Lifecycle states of a trading Run.
  *
@@ -111,5 +113,12 @@ public enum RunStatus {
     /** Returns true if the run can be operated on by the RunOrchestrator normally. */
     public boolean isOperational() {
         return this == AWAITING_ENTRY || this == ACTIVE || this == SQUARING_OFF || this == ENTRY_IN_PROGRESS;
+    }
+
+    /** Statuses loaded into cache at startup and eligible for periodic reconciliation. */
+    public static List<RunStatus> liveStatuses() {
+        return List.of(
+                SCHEDULED, ENTRY_IN_PROGRESS, AWAITING_ENTRY,
+                ACTIVE, SQUARING_OFF, RECOVERY_PENDING, DEGRADED);
     }
 }

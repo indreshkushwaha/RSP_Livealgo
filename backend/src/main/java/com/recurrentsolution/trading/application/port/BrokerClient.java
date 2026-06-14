@@ -4,10 +4,12 @@ import com.recurrentsolution.trading.domain.common.Instrument;
 import com.recurrentsolution.trading.domain.common.Money;
 import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
+import com.recurrentsolution.trading.domain.reconciliation.BrokerPosition;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * BrokerClient — port for all interactions with the external broker API.
@@ -68,6 +70,21 @@ public interface BrokerClient {
     OrderStatusResponse fetchOrderStatus(String brokerOrderId);
 
     /**
+     * Fetch net positions from the broker (F&amp;O MIS/NRML only).
+     */
+    List<BrokerPosition> fetchPositions();
+
+    /**
+     * Look up an order by its client tag (Kite order tag / idempotency key).
+     */
+    Optional<OrderStatusResponse> fetchOrderByTag(String clientTag);
+
+    /**
+     * Fetch broker orders for the given instruments (today's order book filtered).
+     */
+    List<OrderStatusResponse> fetchOrdersForInstruments(List<Instrument> instruments);
+
+    /**
      * Fetch the current market quote for a list of instruments.
      * Used by the reconciliation service for P&amp;L mark-to-market checks.
      *
@@ -113,8 +130,20 @@ public interface BrokerClient {
             String status,
             int    filledQuantity,
             Money  averagePrice,
-            String rejectionReason
-    ) {}
+            String rejectionReason,
+            String clientTag,
+            Instrument instrument,
+            boolean isBuy
+    ) {
+        public OrderStatusResponse(
+                String brokerOrderId,
+                String status,
+                int filledQuantity,
+                Money averagePrice,
+                String rejectionReason) {
+            this(brokerOrderId, status, filledQuantity, averagePrice, rejectionReason, null, null, false);
+        }
+    }
 
     /**
      * Market quote returned by {@link #fetchQuotes}.
