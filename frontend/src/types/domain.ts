@@ -81,6 +81,8 @@ export interface Run {
   createdAt: string
   updatedAt: string
   createdBy: string
+  /** Frozen PHASE_SPREAD strategy config at run creation; null for legacy/non-phase-spread runs. */
+  config?: PhaseSpreadConfig | null
   // Computed by backend — included in snapshots, not stored
   legs?: Leg[]
 }

@@ -40,7 +40,8 @@ public record RunResponse(
         String    failureReason,
         int       recoveryAttempts,
         Instant   createdAt,
-        Instant   updatedAt
+        Instant   updatedAt,
+        PhaseSpreadConfigResponse config
 ) {
     /** Map a domain Run to a RunResponse. Called by use cases, never by controllers. */
     public static RunResponse from(Run run) {
@@ -64,7 +65,10 @@ public record RunResponse(
             run.failureReason(),
             run.recoveryAttempts(),
             run.createdAt(),
-            run.updatedAt()
+            run.updatedAt(),
+            run.configSnapshot() != null
+                    ? PhaseSpreadConfigResponse.from(run.configSnapshot())
+                    : null
         );
     }
 }

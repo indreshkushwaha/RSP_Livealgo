@@ -13,8 +13,56 @@ import { useRunSnapshot } from '@/store/wsStore'
 import EntryFailureBanner from '@/components/run/EntryFailureBanner'
 import RecoveryBanner from '@/components/run/RecoveryBanner'
 import { isRunFailureState, isRunOperational, isRunTerminal } from '@/types/enums'
-import type { ApiError } from '@/types'
+import type { ApiError, PhaseSpreadConfig } from '@/types'
 import { formatDateTime, formatPrice } from '@/utils/format'
+
+function normaliseTime(value: string): string {
+  const match = value.match(/^(\d{2}:\d{2})/)
+  return match ? match[1] : value
+}
+
+function formatSchedule(day: string, time: string): string {
+  return `${day} ${normaliseTime(time)}`
+}
+
+function formatTriggers(config: PhaseSpreadConfig): string {
+  return [...config.triggers, config.finalTrigger].join(' → ')
+}
+
+type ConfigField = { label: string; value: string }
+
+function buildRunConfigFields(run: {
+  lotSize: number
+  quantityPerLot: number
+  maxLossLimit: string
+  config?: PhaseSpreadConfig | null
+}): ConfigField[] {
+  const fields: ConfigField[] = [
+    { label: 'Lots', value: String(run.lotSize) },
+    { label: 'Qty per Lot', value: String(run.quantityPerLot) },
+    { label: 'Total Qty', value: String(run.lotSize * run.quantityPerLot) },
+    { label: 'Max Loss', value: `₹${run.maxLossLimit}` },
+  ]
+
+  const config = run.config
+  if (!config) return fields
+
+  return [
+    ...fields,
+    { label: 'Target Premium', value: `₹${config.targetPremium}` },
+    { label: 'Premium Tolerance', value: `₹${config.premiumTolerance}` },
+    { label: 'Hedge Distance', value: String(config.hedgeDistance) },
+    { label: 'Max Adjustments', value: String(config.maxAdjustments) },
+    { label: 'Stoploss', value: `₹${config.stoplossAmount}` },
+    {
+      label: 'Target Profit',
+      value: config.targetProfitAmount != null ? `₹${config.targetProfitAmount}` : 'Disabled',
+    },
+    { label: 'Entry', value: formatSchedule(config.entryDay, config.entryTime) },
+    { label: 'Exit', value: formatSchedule(config.exitDay, config.exitTime) },
+    { label: 'Triggers', value: formatTriggers(config) },
+  ]
+}
 
 /**
  * Run detail page — full view of one run's state.
@@ -247,12 +295,28 @@ export default function RunDetailPage() {
           <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-sm">
             {[
               { label: 'Run ID',       value: run.id.slice(0, 8) + '…' },
-              { label: 'Lots',         value: String(run.lotSize) },
-              { label: 'Max Loss',     value: `₹${run.maxLossLimit}` },
               { label: 'Entry At',     value: formatDateTime(run.entryAt) },
               { label: 'Exit At',      value: formatDateTime(run.exitAt) },
               { label: 'Charges',      value: `₹${run.totalCharges}` },
             ].map(({ label, value }) => (
+              <div key={label}>
+                <dt className="text-xs text-slate-500">{label}</dt>
+                <dd className="text-slate-800 font-mono mt-0.5 text-xs sm:text-sm">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card.Body>
+      </Card>
+
+      {/* ── Run Configuration ───────────────────────────────────── */}
+      <Card>
+        <Card.Header
+          title="Run Configuration"
+          subtitle="Frozen at run creation"
+        />
+        <Card.Body>
+          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-sm">
+            {buildRunConfigFields(run).map(({ label, value }) => (
               <div key={label}>
                 <dt className="text-xs text-slate-500">{label}</dt>
                 <dd className="text-slate-800 font-mono mt-0.5 text-xs sm:text-sm">{value}</dd>
