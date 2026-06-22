@@ -34,6 +34,7 @@ import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfig;
 import com.recurrentsolution.trading.runtime.event.OrderUpdateEvent;
 import com.recurrentsolution.trading.runtime.event.ReconciliationRequestedEvent;
 import com.recurrentsolution.trading.runtime.event.RunCreatedEvent;
+import com.recurrentsolution.trading.runtime.event.SessionActivatedEvent;
 import com.recurrentsolution.trading.runtime.event.ScheduledTaskFiredEvent;
 import com.recurrentsolution.trading.domain.order.ClientOrderTag;
 import com.recurrentsolution.trading.runtime.reconciliation.RunReconciliationCache;
@@ -109,6 +110,14 @@ public class RunOrchestrator implements TickListener {
 
     private static final Duration POST_EXECUTION_RECONCILIATION_GRACE = Duration.ofSeconds(3);
 
+    /**
+     * Number of consecutive reconciliation cycles that must report a mismatch before a
+     * healthy run is frozen into RECOVERY_PENDING. Debounces transient drift (broker/WS
+     * fill-propagation lag, mid-roll states). Manual recovery and post-execution triggers
+     * are not debounced — they act immediately.
+     */
+    private static final int MISMATCH_CONFIRMATIONS_BEFORE_RECOVERY = 2;
+
     // ── Dependencies ─────────────────────────────────────────────────────
     private final RunRepository         runRepository;
     private final LegRepository         legRepository;
@@ -157,6 +166,12 @@ public class RunOrchestrator implements TickListener {
     private final ConcurrentHashMap<UUID, ReconciliationTrigger> pendingReconciliationTriggers =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Instant> lastOrderPlacementAt = new ConcurrentHashMap<>();
+    /**
+     * Consecutive reconciliation cycles that reported a mismatch for a healthy run.
+     * Used to debounce transient broker/WebSocket propagation lag (and mid-roll states)
+     * so a single false-positive cycle does not freeze a healthy run.
+     */
+    private final ConcurrentHashMap<UUID, Integer> consecutiveMismatchCounts = new ConcurrentHashMap<>();
 
     private record EvalCoalescer(AtomicBoolean inProgress, AtomicBoolean pending) {}
 
@@ -299,6 +314,35 @@ public class RunOrchestrator implements TickListener {
         for (RunCache.RunSnapshot snapshot : runCache.all()) {
             reconciliationService.requestReconciliation(
                     snapshot.run().id(), ReconciliationTrigger.STARTUP);
+        }
+    }
+
+    /**
+     * Resume live runs when a broker session is (re)activated — e.g. after the user
+     * refreshes their daily Zerodha access token. Without an application restart this
+     * re-registers each live run's instrument subscriptions (so the new tick feed is
+     * subscribed) and triggers a reconciliation to re-verify broker state. Work is
+     * submitted to each run's executor to preserve the single-writer model.
+     *
+     * <p>Idempotent: also fires during startup (the bootstrap publishes this event),
+     * overlapping harmlessly with the ApplicationReady subscription/reconciliation hooks.</p>
+     */
+    @EventListener
+    public void onSessionActivated(SessionActivatedEvent event) {
+        log.info("RunOrchestrator: SessionActivatedEvent (brokerAccountId={}) — resuming {} live run(s)",
+                event.brokerAccountId(), runCache.size());
+        for (RunCache.RunSnapshot snapshot : runCache.all()) {
+            UUID runId = snapshot.run().id();
+            executorFor(runId).submit(() -> {
+                try {
+                    registerSubscriptions(snapshot.run(), snapshot.legs(), snapshot.pairs());
+                    reconciliationService.requestReconciliation(runId, ReconciliationTrigger.STARTUP);
+                    log.info("RunOrchestrator: resumed runId={} after session activation", runId);
+                } catch (Exception e) {
+                    log.error("RunOrchestrator: failed to resume runId={} after session activation: {}",
+                            runId, e.getMessage(), e);
+                }
+            });
         }
     }
 
@@ -778,6 +822,7 @@ public class RunOrchestrator implements TickListener {
 
         String triggerName = trigger.name();
         if (result.isMatched()) {
+            consecutiveMismatchCounts.remove(runId);
             auditRepository.save(AuditEvent.reconciliationMatched(runId, triggerName));
             log.debug("RunOrchestrator: reconciliation MATCHED runId={} trigger={}", runId, trigger);
             if (run.status() == RunStatus.RECOVERY_PENDING) {
@@ -793,14 +838,30 @@ public class RunOrchestrator implements TickListener {
         log.warn("RunOrchestrator: reconciliation MISMATCH runId={} trigger={} count={}",
                 runId, trigger, result.mismatches().size());
 
-        if (run.status() != RunStatus.RECOVERY_PENDING
-                && run.status() != RunStatus.MANUAL_INTERVENTION_REQUIRED) {
+        boolean alreadyInFailureState = run.status() == RunStatus.RECOVERY_PENDING
+                || run.status() == RunStatus.MANUAL_INTERVENTION_REQUIRED;
+
+        if (!alreadyInFailureState) {
+            // Debounce transient drift: a single mismatch cycle can be caused by broker/WS
+            // fill-propagation lag or a mid-roll state that self-corrects on the next cycle.
+            // Require N consecutive mismatches before freezing a healthy run. Manual and
+            // post-execution triggers bypass the debounce and act immediately.
+            boolean immediate = trigger == ReconciliationTrigger.MANUAL_RECOVERY
+                    || trigger == ReconciliationTrigger.POST_EXECUTION;
+            int confirmations = consecutiveMismatchCounts.merge(runId, 1, Integer::sum);
+            if (!immediate && confirmations < MISMATCH_CONFIRMATIONS_BEFORE_RECOVERY) {
+                log.info("RunOrchestrator: tentative drift runId={} trigger={} confirmation {}/{}"
+                                + " — re-verifying on next cycle before freezing",
+                        runId, trigger, confirmations, MISMATCH_CONFIRMATIONS_BEFORE_RECOVERY);
+                return;
+            }
             run.transitionTo(RunStatus.RECOVERY_PENDING, "RECONCILIATION",
                     "Broker drift detected: " + result.mismatches().size() + " mismatch(es)");
             run.recordRecoveryAttempt("Reconciliation " + triggerName);
             persistRunStateTransitions(run);
             aggregate = aggregateSnapshotBuilder.build(run);
         }
+        consecutiveMismatchCounts.remove(runId);
 
         boolean shouldExecuteRecovery = trigger == ReconciliationTrigger.MANUAL_RECOVERY
                 || trigger == ReconciliationTrigger.POST_EXECUTION;
@@ -1996,6 +2057,7 @@ public class RunOrchestrator implements TickListener {
         reconciliationInFlight.remove(runId);
         pendingReconciliationTriggers.remove(runId);
         lastOrderPlacementAt.remove(runId);
+        consecutiveMismatchCounts.remove(runId);
     }
 
     /**

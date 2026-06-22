@@ -367,6 +367,7 @@ public class Run {
     public void recordExit(Instant at, Money spotPrice) {
         this.exitAt        = Objects.requireNonNull(at);
         this.exitSpotPrice = spotPrice;
+        this.unrealisedPnl = Money.ZERO;
         this.updatedAt     = Instant.now();
     }
 
@@ -385,6 +386,9 @@ public class Run {
         this.status    = RunStatus.COMPLETED;
         this.exitAt    = at;
         this.exitSpotPrice = Money.ZERO;
+        // Positions are no longer tracked (cleared manually at the broker) — drop stale
+        // mark-to-market so the recorded netPnl reflects only realised P&L (− charges).
+        this.unrealisedPnl = Money.ZERO;
         this.updatedAt = Instant.now();
         this.pendingStateTransitions.add(
             RunState.transition(this.id, from, RunStatus.COMPLETED,

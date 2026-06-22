@@ -109,6 +109,8 @@ class RunOrchestratorSquareOffTest {
         List<OptionPair> pairs = new ArrayList<>(entryPlan.pairs());
         for (OptionPair p : pairs) p.transitionTo(PairStatus.ACTIVE);
         runCache.put(run, legs, pairs);
+        // Simulate prior tick mark-to-market so completion must clear it.
+        run.updateUnrealisedPnl(Money.of("500"));
 
         Map<UUID, BrokerOrder> savedOrders = new HashMap<>();
         when(brokerClient.placeOrder(any())).thenReturn("broker-exit");
@@ -143,6 +145,9 @@ class RunOrchestratorSquareOffTest {
         processNextExitFill(processOrderUpdate, savedOrders, OptionType.PE);
 
         assertThat(run.status()).isEqualTo(RunStatus.COMPLETED);
+        // Completed run must drop stale unrealised P&L: net == realised (legs broke even → 0).
+        assertThat(run.unrealisedPnl()).isEqualTo(Money.ZERO);
+        assertThat(run.totalPnl()).isEqualTo(run.realisedPnl());
         verify(subscriptionRegistry).unregister(runId);
     }
 

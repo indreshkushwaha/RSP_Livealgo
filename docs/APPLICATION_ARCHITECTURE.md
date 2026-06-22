@@ -441,10 +441,16 @@ ReconciliationService.reconcile()          → PositionComparator + OrderCompara
 
 ### On mismatch
 
-1. Audit mismatch; if not already in failure state → `RECOVERY_PENDING` + `recordRecoveryAttempt`
-2. **Rebuild aggregate** after `recordRecoveryAttempt` (fixes stale `recoveryAttempts` in planner)
-3. `RecoveryPlanner.plan(result, aggregate, trigger)` → `RecoveryPlan`
-4. `executeRecoveryPlan` step by step
+1. Audit mismatch.
+2. **Debounce (detect-only triggers):** a healthy run is frozen only after `MISMATCH_CONFIRMATIONS_BEFORE_RECOVERY` (=2) consecutive mismatch cycles. A single transient mismatch (broker/WS fill-propagation lag, mid-roll state) is logged as "tentative" and re-verified on the next cycle. `MANUAL_RECOVERY` and `POST_EXECUTION` bypass the debounce and act immediately. The counter resets on the next MATCHED result.
+3. If confirmed and not already in failure state → `RECOVERY_PENDING` + `recordRecoveryAttempt`
+4. **Rebuild aggregate** after `recordRecoveryAttempt` (fixes stale `recoveryAttempts` in planner)
+5. `RecoveryPlanner.plan(result, aggregate, trigger)` → `RecoveryPlan`
+6. `executeRecoveryPlan` step by step (only for `MANUAL_RECOVERY`/`POST_EXECUTION`; `PERIODIC`/`STARTUP` are detect-only and await manual recovery)
+
+### Session resume (daily token refresh)
+
+When the user refreshes their Zerodha access token, `HandleZerodhaCallbackUseCase` publishes `SessionActivatedEvent`. `RunOrchestrator.onSessionActivated` then, for every live cached run, re-registers instrument subscriptions and requests a reconciliation — so runs resume and re-verify broker state without an application restart. (Also fires harmlessly at startup alongside the `ApplicationReady` hooks.)
 
 ### Recovery step types
 
@@ -629,7 +635,7 @@ flowchart TB
 
 | Event | File | Publishers | Listeners |
 |-------|------|------------|-----------|
-| `SessionActivatedEvent` | `runtime/event/SessionActivatedEvent.java` | `BrokerSessionBootstrapService`, `HandleZerodhaCallbackUseCase` | `KiteWebSocketAdapter`, `BenchmarkIndexService` |
+| `SessionActivatedEvent` | `runtime/event/SessionActivatedEvent.java` | `BrokerSessionBootstrapService`, `HandleZerodhaCallbackUseCase` | `KiteWebSocketAdapter`, `BenchmarkIndexService`, `RunOrchestrator.onSessionActivated` (re-subscribe + reconcile live runs after daily token refresh) |
 | `SessionExpiredEvent` | `runtime/event/SessionExpiredEvent.java` | Session invalidation | `KiteWebSocketAdapter` (disconnect) |
 | `RunCreatedEvent` | `runtime/event/RunCreatedEvent.java` | `CreateRunUseCase` | `RunOrchestrator.onRunCreated` |
 | `ScheduledTaskFiredEvent` | `runtime/event/ScheduledTaskFiredEvent.java` | `SchedulerPollerService` | `RunOrchestrator.onScheduledTaskFired` |

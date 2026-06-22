@@ -33,6 +33,13 @@ class PhaseSpreadStrategyTest {
             List.of(76, 98, 115, 134), 150
     );
 
+    private static final PhaseSpreadConfig CONFIG_WITH_TARGET = new PhaseSpreadConfig(
+            50, 15, 300, 4, new BigDecimal("10000"), new BigDecimal("5000"),
+            DayOfWeek.MONDAY, LocalTime.of(15, 0),
+            DayOfWeek.WEDNESDAY, LocalTime.of(15, 15),
+            List.of(76, 98, 115, 134), 150
+    );
+
     @BeforeEach
     void setUp() {
         strategy = new PhaseSpreadStrategy();
@@ -133,6 +140,26 @@ class PhaseSpreadStrategyTest {
     }
 
     @Test
+    @DisplayName("returns SquareOffAction when target profit reached")
+    void targetProfitReached() {
+        StrategyAction action = strategy.evaluate(
+                targetProfitContext(Money.of("3000"), Money.of("3000")),  // total 6000 >= 5000
+                Map.of());
+
+        assertThat(action).isInstanceOf(SquareOffAction.class);
+    }
+
+    @Test
+    @DisplayName("does not square off when profit is below the target")
+    void targetProfitNotReached() {
+        StrategyAction action = strategy.evaluate(
+                targetProfitContext(Money.of("2000"), Money.of("1000")),  // total 3000 < 5000
+                Map.of());
+
+        assertThat(action).isNotInstanceOf(SquareOffAction.class);
+    }
+
+    @Test
     @DisplayName("returns NoOp when LTP below threshold")
     void noOpBelowThreshold() {
         StrategyAction action = strategy.evaluate(
@@ -180,6 +207,29 @@ class PhaseSpreadStrategyTest {
             @Override public boolean isRollInProgress(PairType type) {
                 return type == PairType.CE ? ceRollInProgress : peRollInProgress;
             }
+        };
+    }
+
+    /** Context with a target-profit config, short LTPs held at 50 (below roll thresholds). */
+    private PhaseSpreadStrategyContext targetProfitContext(Money unrealised, Money realised) {
+        return new PhaseSpreadStrategyContext() {
+            @Override public UUID runId() { return UUID.randomUUID(); }
+            @Override public RunStatus status() { return RunStatus.ACTIVE; }
+            @Override public String targetInstrument() { return "SENSEX"; }
+            @Override public LocalDate expiryDate() { return LocalDate.now(); }
+            @Override public int totalQuantity() { return 20; }
+            @Override public Money maxLossLimit() { return Money.of("10000"); }
+            @Override public Money unrealisedPnl() { return unrealised; }
+            @Override public Money realisedPnl() { return realised; }
+            @Override public List<com.recurrentsolution.trading.domain.common.Instrument> subscribedInstruments() { return List.of(); }
+            @Override public int openLegCount() { return 4; }
+            @Override public int closedLegCount() { return 0; }
+            @Override public PhaseSpreadConfig config() { return CONFIG_WITH_TARGET; }
+            @Override public Money shortCeLtp() { return Money.of("50"); }
+            @Override public Money shortPeLtp() { return Money.of("50"); }
+            @Override public OptionPair cePair() { return activePair(PairType.CE, 0); }
+            @Override public OptionPair pePair() { return activePair(PairType.PE, 0); }
+            @Override public boolean isRollInProgress(PairType type) { return false; }
         };
     }
 

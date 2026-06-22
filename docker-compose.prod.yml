@@ -56,7 +56,7 @@ services:
       args:
         BUILDKIT_INLINE_CACHE: "1"
     image: trading-backend:prod
-    container_name: trading_backend
+    container_name: trading-backend
     restart: unless-stopped
     env_file:
       - .env.production

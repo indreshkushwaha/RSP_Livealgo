@@ -22,6 +22,8 @@ public final class PhaseSpreadConfig {
     private final Integer hedgeDistance;
     private final Integer maxAdjustments;
     private final BigDecimal stoplossAmount;
+    /** Optional take-profit target; when net P&L reaches this the run squares off. Null = disabled. */
+    private final BigDecimal targetProfitAmount;
     private final DayOfWeek entryDay;
     private final LocalTime entryTime;
     private final DayOfWeek exitDay;
@@ -29,6 +31,7 @@ public final class PhaseSpreadConfig {
     private final List<Integer> triggers;
     private final Integer finalTrigger;
 
+    /** Backward-compatible constructor without a target profit (defaults to disabled). */
     public PhaseSpreadConfig(
             Integer targetPremium,
             Integer premiumTolerance,
@@ -41,11 +44,30 @@ public final class PhaseSpreadConfig {
             LocalTime exitTime,
             List<Integer> triggers,
             Integer finalTrigger) {
+        this(targetPremium, premiumTolerance, hedgeDistance, maxAdjustments,
+                stoplossAmount, null, entryDay, entryTime, exitDay, exitTime,
+                triggers, finalTrigger);
+    }
+
+    public PhaseSpreadConfig(
+            Integer targetPremium,
+            Integer premiumTolerance,
+            Integer hedgeDistance,
+            Integer maxAdjustments,
+            BigDecimal stoplossAmount,
+            BigDecimal targetProfitAmount,
+            DayOfWeek entryDay,
+            LocalTime entryTime,
+            DayOfWeek exitDay,
+            LocalTime exitTime,
+            List<Integer> triggers,
+            Integer finalTrigger) {
         this.targetPremium = targetPremium;
         this.premiumTolerance = premiumTolerance;
         this.hedgeDistance = hedgeDistance;
         this.maxAdjustments = maxAdjustments;
         this.stoplossAmount = stoplossAmount;
+        this.targetProfitAmount = targetProfitAmount;
         this.entryDay = entryDay;
         this.entryTime = entryTime;
         this.exitDay = exitDay;
@@ -59,6 +81,7 @@ public final class PhaseSpreadConfig {
     public Integer hedgeDistance() { return hedgeDistance; }
     public Integer maxAdjustments() { return maxAdjustments; }
     public BigDecimal stoplossAmount() { return stoplossAmount; }
+    public BigDecimal targetProfitAmount() { return targetProfitAmount; }
     public DayOfWeek entryDay() { return entryDay; }
     public LocalTime entryTime() { return entryTime; }
     public DayOfWeek exitDay() { return exitDay; }
@@ -77,6 +100,9 @@ public final class PhaseSpreadConfig {
 
         if (stoplossAmount == null || stoplossAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidRequestException("stoplossAmount", "must be greater than 0");
+        }
+        if (targetProfitAmount != null && targetProfitAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("targetProfitAmount", "must be greater than 0 when set");
         }
         if (entryDay == null) {
             throw new InvalidRequestException("entryDay", "must not be null");
@@ -120,6 +146,7 @@ public final class PhaseSpreadConfig {
                 hedgeDistance,
                 maxAdjustments,
                 stoplossAmount,
+                targetProfitAmount,
                 entryDay,
                 entryTime,
                 exitDay,
@@ -138,6 +165,7 @@ public final class PhaseSpreadConfig {
                 && Objects.equals(hedgeDistance, that.hedgeDistance)
                 && Objects.equals(maxAdjustments, that.maxAdjustments)
                 && Objects.equals(stoplossAmount, that.stoplossAmount)
+                && Objects.equals(targetProfitAmount, that.targetProfitAmount)
                 && entryDay == that.entryDay
                 && Objects.equals(entryTime, that.entryTime)
                 && exitDay == that.exitDay
@@ -150,7 +178,8 @@ public final class PhaseSpreadConfig {
     public int hashCode() {
         return Objects.hash(
                 targetPremium, premiumTolerance, hedgeDistance, maxAdjustments,
-                stoplossAmount, entryDay, entryTime, exitDay, exitTime, triggers, finalTrigger
+                stoplossAmount, targetProfitAmount, entryDay, entryTime, exitDay, exitTime,
+                triggers, finalTrigger
         );
     }
 

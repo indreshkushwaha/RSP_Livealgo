@@ -233,6 +233,8 @@ export interface PhaseSpreadConfig {
   hedgeDistance: number
   maxAdjustments: number
   stoplossAmount: number
+  /** Optional take-profit target (₹). Null/absent = disabled. */
+  targetProfitAmount?: number | null
   entryDay: DayOfWeek
   entryTime: string       // "HH:mm" — LocalTime serialised by Jackson
   exitDay: DayOfWeek

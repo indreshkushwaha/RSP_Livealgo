@@ -15,6 +15,7 @@ type FormState = {
   hedgeDistance: string
   maxAdjustments: string
   stoplossAmount: string
+  targetProfitAmount: string
   entryDay: DayOfWeek
   entryTime: string
   exitDay: DayOfWeek
@@ -41,6 +42,7 @@ function configToForm(config: PhaseSpreadConfig): FormState {
     hedgeDistance: String(config.hedgeDistance),
     maxAdjustments: String(config.maxAdjustments),
     stoplossAmount: String(config.stoplossAmount),
+    targetProfitAmount: config.targetProfitAmount != null ? String(config.targetProfitAmount) : '',
     entryDay: config.entryDay,
     entryTime: normaliseTime(config.entryTime),
     exitDay: config.exitDay,
@@ -60,6 +62,7 @@ function formToRequest(form: FormState): PhaseSpreadConfig {
     hedgeDistance: Number(form.hedgeDistance),
     maxAdjustments: Number(form.maxAdjustments),
     stoplossAmount: Number(form.stoplossAmount),
+    targetProfitAmount: form.targetProfitAmount.trim() ? Number(form.targetProfitAmount) : null,
     entryDay: form.entryDay,
     entryTime: form.entryTime,
     exitDay: form.exitDay,
@@ -108,6 +111,11 @@ function validateForm(form: FormState): FieldErrors {
     errors.stoplossAmount = 'Stoploss Amount is required'
   } else if (!/^\d+(\.\d{1,2})?$/.test(stoploss) || Number(stoploss) <= 0) {
     errors.stoplossAmount = 'Stoploss Amount must be a positive number'
+  }
+
+  const targetProfit = form.targetProfitAmount.trim()
+  if (targetProfit && (!/^\d+(\.\d{1,2})?$/.test(targetProfit) || Number(targetProfit) <= 0)) {
+    errors.targetProfitAmount = 'Target Profit must be a positive number'
   }
 
   if (!form.entryTime) errors.entryTime = 'Entry Time is required'
@@ -326,9 +334,21 @@ export function StrategyDefaultsSection() {
                     type="number"
                     min={1}
                     step={1}
+                    placeholder="e.g. 10000"
                     value={form.stoplossAmount}
                     onChange={(e) => updateField('stoplossAmount', e.target.value)}
                     className={cn(inputClass, fieldBorder('stoplossAmount'))}
+                  />
+                </Field>
+                <Field label="Target Profit" hint="Square-off when profit reaches this (₹). Leave blank to disable." error={displayErrors.targetProfitAmount}>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    placeholder="e.g. 5000 (optional)"
+                    value={form.targetProfitAmount}
+                    onChange={(e) => updateField('targetProfitAmount', e.target.value)}
+                    className={cn(inputClass, fieldBorder('targetProfitAmount'))}
                   />
                 </Field>
               </div>

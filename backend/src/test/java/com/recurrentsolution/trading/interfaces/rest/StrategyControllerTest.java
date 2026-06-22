@@ -80,7 +80,7 @@ class StrategyControllerTest {
     @DisplayName("PUT /v1/strategies/PHASE_SPREAD/config updates user config")
     void updateConfigReturnsUpdatedConfig() throws Exception {
         PhaseSpreadConfigRequest request = new PhaseSpreadConfigRequest(
-                55, 15, 300, 4, new BigDecimal("8000"),
+                55, 15, 300, 4, new BigDecimal("8000"), null,
                 DayOfWeek.MONDAY, LocalTime.of(15, 0),
                 DayOfWeek.WEDNESDAY, LocalTime.of(15, 15),
                 List.of(76, 98, 115, 134), 150

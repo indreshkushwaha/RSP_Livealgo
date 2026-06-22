@@ -15,10 +15,12 @@ import com.recurrentsolution.trading.domain.order.OrderType;
 import com.recurrentsolution.trading.domain.order.ProductType;
 import com.recurrentsolution.trading.domain.common.TransactionSide;
 import com.recurrentsolution.trading.domain.reconciliation.ReconciliationTrigger;
+import com.recurrentsolution.trading.domain.reconciliation.RunAggregateSnapshot;
 import com.recurrentsolution.trading.domain.run.Run;
 import com.recurrentsolution.trading.domain.run.RunStatus;
 import com.recurrentsolution.trading.domain.strategy.config.PhaseSpreadConfigDefaults;
 import com.recurrentsolution.trading.runtime.event.ReconciliationRequestedEvent;
+import com.recurrentsolution.trading.runtime.event.SessionActivatedEvent;
 import com.recurrentsolution.trading.runtime.market.InstrumentMasterService;
 import com.recurrentsolution.trading.runtime.market.QuoteCache;
 import com.recurrentsolution.trading.runtime.registry.TokenSubscriptionRegistry;
@@ -43,6 +45,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -197,5 +200,49 @@ class RunOrchestratorReconciliationTest {
 
         verify(runRepository, never()).findById(runId);
         verify(brokerClient, never()).fetchPositions();
+    }
+
+    @Test
+    @DisplayName("transient PERIODIC mismatch is debounced — run freezes only after a second consecutive cycle")
+    void periodicMismatchDebouncedBeforeFreeze() {
+        UUID orderId = UUID.randomUUID();
+        Instrument ce = Instrument.of(100L, "SENSEX2661175400CE", "BFO");
+        BrokerOrder failed = BrokerOrder.reconstitute(
+                orderId, runId, UUID.randomUUID(), null,
+                ce, OrderType.MARKET, ProductType.NRML, TransactionSide.SELL,
+                20, null, true, false,
+                0, 20, 0, Money.ZERO,
+                BrokerOrderStatus.PLACEMENT_FAILED, "timeout",
+                null, null, null,
+                Instant.now(), Instant.now());
+
+        when(runRepository.findById(runId)).thenReturn(Optional.of(run));
+        when(aggregateSnapshotBuilder.build(run)).thenReturn(
+                new RunAggregateSnapshot(run, null, List.of(), List.of(failed)));
+        when(brokerClient.fetchPositions()).thenReturn(List.of());
+        when(brokerClient.fetchOrdersForInstruments(any())).thenReturn(List.of());
+        when(runRepository.save(any(Run.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // First periodic cycle: tentative drift — the healthy run must NOT be frozen.
+        orchestrator.onReconciliationRequested(
+                new ReconciliationRequestedEvent(runId, ReconciliationTrigger.PERIODIC));
+        assertEquals(RunStatus.ACTIVE, run.status());
+
+        // Second consecutive mismatch confirms the drift — now freeze.
+        orchestrator.onReconciliationRequested(
+                new ReconciliationRequestedEvent(runId, ReconciliationTrigger.PERIODIC));
+        assertEquals(RunStatus.RECOVERY_PENDING, run.status());
+    }
+
+    @Test
+    @DisplayName("session activation re-subscribes and requests reconciliation for cached live runs")
+    void sessionActivationResumesCachedRuns() {
+        runCache.put(run, List.of(), List.of());
+
+        orchestrator.onSessionActivated(new SessionActivatedEvent(
+                "user", "access-token", "api-key", "ZE1234", Instant.now()));
+
+        verify(applicationEventPublisher, atLeastOnce())
+                .publishEvent(any(ReconciliationRequestedEvent.class));
     }
 }

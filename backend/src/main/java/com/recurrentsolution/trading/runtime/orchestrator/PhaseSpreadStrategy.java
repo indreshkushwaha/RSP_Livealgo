@@ -43,6 +43,10 @@ public class PhaseSpreadStrategy implements Strategy {
             return new SquareOffAction("Stoploss breached: " + ctx.totalPnl());
         }
 
+        if (isTargetProfitReached(ctx)) {
+            return new SquareOffAction("Target profit reached: " + ctx.totalPnl());
+        }
+
         StrategyAction cePremiumAction = evaluateCePremiumPath(ctx);
         if (!(cePremiumAction instanceof NoOpAction)) {
             return cePremiumAction;
@@ -58,6 +62,18 @@ public class PhaseSpreadStrategy implements Strategy {
         }
         Money limit = Money.of(config.stoplossAmount());
         return ctx.totalPnl().isLessThan(limit.negate());
+    }
+
+    private boolean isTargetProfitReached(PhaseSpreadStrategyContext ctx) {
+        PhaseSpreadConfig config = ctx.config();
+        if (config == null || config.targetProfitAmount() == null) {
+            return false;
+        }
+        Money target = Money.of(config.targetProfitAmount());
+        if (!target.isPositive()) {
+            return false;
+        }
+        return ctx.totalPnl().isGreaterThanOrEqualTo(target);
     }
 
     /** CE short LTP: final-close CE pair; roll PE pair using ce_pair.phase for thresholds. */
