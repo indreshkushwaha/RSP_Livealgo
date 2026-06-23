@@ -2,19 +2,33 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Activity } from 'lucide-react'
 import { Card } from '@/components/common/Card'
-import { RunStatusBadge, LegStatusBadge } from '@/components/common/Badge'
+import { RunStatusBadge, LegStatusBadge, Badge } from '@/components/common/Badge'
 import { PnlDisplay } from '@/components/common/PnlDisplay'
 import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
-import { useRun, useRunLegs, useForceCompleteRun } from '@/hooks/useRuns'
+import { useRun, useRunLegs, useRunPairs, useForceCompleteRun } from '@/hooks/useRuns'
 import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { useRunSnapshot } from '@/store/wsStore'
 import EntryFailureBanner from '@/components/run/EntryFailureBanner'
 import RecoveryBanner from '@/components/run/RecoveryBanner'
 import { isRunFailureState, isRunOperational, isRunTerminal } from '@/types/enums'
-import type { ApiError } from '@/types'
+import type { ApiError, OptionPair, PhaseSpreadConfig } from '@/types'
 import { formatDateTime, formatPrice } from '@/utils/format'
+
+/**
+ * Derive what an ACTIVE pair is waiting for next, matching PhaseSpreadStrategy.evaluate:
+ *   - At the final phase (phase >= maxAdjustments - 1): the pair final-closes when its
+ *     short premium >= finalTrigger.
+ *   - Otherwise: when the short premium >= triggers[phase], the OPPOSITE pair rolls.
+ */
+function nextTriggerFor(pair: OptionPair, config: PhaseSpreadConfig) {
+  const finalIdx = config.maxAdjustments - 1
+  const isFinal = pair.phase >= finalIdx
+  const threshold = isFinal ? config.finalTrigger : config.triggers[pair.phase]
+  const action = isFinal ? `Final-close ${pair.pairType}` : `Roll ${pair.pairType === 'CE' ? 'PE' : 'CE'}`
+  return { threshold, action, isFinal }
+}
 
 /**
  * Run detail page — full view of one run's state.
@@ -35,6 +49,7 @@ export default function RunDetailPage() {
 
   const { data: run, isLoading, isError } = useRun(id!)
   const { data: legs = [] } = useRunLegs(id!)
+  const { data: pairs = [] } = useRunPairs(id!)
   const snapshot = useRunSnapshot(id!)
   const forceCompleteMutation = useForceCompleteRun()
   const user = useAuthStore((s) => s.user)
@@ -156,6 +171,100 @@ export default function RunDetailPage() {
         </Card>
       </div>
 
+      {/* ── Phase & Adjustments (phase spread) ───────────────────── */}
+      {run.configSnapshot && pairs.length > 0 && (
+        <Card>
+          <Card.Header
+            title="Phase & Adjustments"
+            subtitle="Where each pair is in its roll lifecycle and the premium it is watching"
+          />
+          <Card.Body>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {pairs.map((pair) => {
+                const config = run.configSnapshot!
+                const { threshold, action, isFinal } = nextTriggerFor(pair, config)
+                const shortLeg = legs.find((l) => l.id === pair.shortLegId)
+                const shortLtp = shortLeg
+                  ? snapshot?.legs.find((l) => l.legId === shortLeg.id)?.ltp ?? null
+                  : null
+                const isActive = pair.status === 'ACTIVE'
+                return (
+                  <div key={pair.id} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-slate-900">{pair.pairType} pair</span>
+                      <Badge variant={isActive ? 'success' : 'default'}>
+                        {pair.status.replace('_', ' ')}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 mt-2 text-xs">
+                      <div>
+                        <p className="text-slate-500">Phase</p>
+                        <p className="text-slate-800 font-mono mt-0.5">
+                          {pair.phase} / {config.maxAdjustments}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-500">Premium (short)</p>
+                        <p className="text-slate-800 font-mono mt-0.5">
+                          {isActive ? formatPrice(shortLtp) : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-500">Next trigger</p>
+                        <p className="text-slate-800 font-mono mt-0.5">
+                          {isActive ? `₹${threshold}` : '—'}
+                        </p>
+                      </div>
+                    </div>
+                    {isActive && (
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        {action} when short premium ≥ ₹{threshold}
+                        {isFinal ? ' (final phase)' : ''}
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </Card.Body>
+        </Card>
+      )}
+
+      {/* ── Strategy configuration (frozen snapshot) ─────────────── */}
+      {run.configSnapshot && (
+        <Card>
+          <Card.Header
+            title="Strategy Configuration"
+            subtitle="Frozen when the run was created"
+          />
+          <Card.Body>
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-sm">
+              {[
+                { label: 'Entry', value: `${run.configSnapshot.entryDay} ${run.configSnapshot.entryTime}` },
+                { label: 'Exit', value: `${run.configSnapshot.exitDay} ${run.configSnapshot.exitTime}` },
+                { label: 'Target Premium', value: `₹${run.configSnapshot.targetPremium} ± ${run.configSnapshot.premiumTolerance}` },
+                { label: 'Hedge Distance', value: String(run.configSnapshot.hedgeDistance) },
+                { label: 'Max Adjustments', value: String(run.configSnapshot.maxAdjustments) },
+                { label: 'Stoploss', value: `₹${run.configSnapshot.stoplossAmount}` },
+                {
+                  label: 'Target Profit',
+                  value: run.configSnapshot.targetProfitAmount != null
+                    ? `₹${run.configSnapshot.targetProfitAmount}`
+                    : 'Disabled',
+                },
+                { label: 'Triggers', value: run.configSnapshot.triggers.join(' · ') },
+                { label: 'Final Trigger', value: `₹${run.configSnapshot.finalTrigger}` },
+              ].map(({ label, value }) => (
+                <div key={label}>
+                  <dt className="text-xs text-slate-500">{label}</dt>
+                  <dd className="text-slate-800 font-mono mt-0.5 text-xs sm:text-sm">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card.Body>
+        </Card>
+      )}
+
       {/* ── Legs ────────────────────────────────────────────────── */}
       <Card>
         <Card.Header
@@ -178,13 +287,18 @@ export default function RunDetailPage() {
                 return (
                   <div key={leg.id} className="px-4 py-3">
                     <div className="flex items-center justify-between">
-                      <div>
+                      <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-slate-900">{leg.tradingSymbol}</span>
-                        <span className="ml-2 text-xs text-slate-500">{leg.optionType} · {leg.side}</span>
+                        <span className="text-xs text-slate-500">{leg.optionType} · {leg.side}</span>
+                        {leg.pairRole && <Badge variant={leg.pairRole === 'SHORT' ? 'warning' : 'info'}>{leg.pairRole}</Badge>}
                       </div>
                       <LegStatusBadge status={leg.status} />
                     </div>
-                    <div className="grid grid-cols-3 gap-2 mt-2 text-xs">
+                    <div className="grid grid-cols-4 gap-2 mt-2 text-xs">
+                      <div>
+                        <p className="text-slate-500">Strike</p>
+                        <p className="text-slate-800 font-mono">{formatPrice(leg.strikePrice)}</p>
+                      </div>
                       <div>
                         <p className="text-slate-500">Entry</p>
                         <p className="text-slate-800 font-mono">{formatPrice(leg.entryPrice)}</p>
@@ -208,7 +322,7 @@ export default function RunDetailPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
-                    {['Symbol', 'Type', 'Side', 'Qty', 'Entry', 'LTP', 'P&L', 'Status'].map((h) => (
+                    {['Symbol', 'Type', 'Role', 'Strike', 'Side', 'Qty', 'Entry', 'LTP', 'P&L', 'Status'].map((h) => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wide">
                         {h}
                       </th>
@@ -222,6 +336,12 @@ export default function RunDetailPage() {
                       <tr key={leg.id}>
                         <td className="px-4 py-3 font-mono text-slate-900">{leg.tradingSymbol}</td>
                         <td className="px-4 py-3 text-slate-600">{leg.optionType}</td>
+                        <td className="px-4 py-3">
+                          {leg.pairRole
+                            ? <Badge variant={leg.pairRole === 'SHORT' ? 'warning' : 'info'}>{leg.pairRole}</Badge>
+                            : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-600">{formatPrice(leg.strikePrice)}</td>
                         <td className="px-4 py-3 text-slate-600">{leg.side}</td>
                         <td className="px-4 py-3 font-mono text-slate-600">{Math.abs(leg.quantity)}</td>
                         <td className="px-4 py-3 font-mono">{formatPrice(leg.entryPrice)}</td>

@@ -4,6 +4,7 @@ import com.recurrentsolution.trading.application.dto.AuditEventResponse;
 import com.recurrentsolution.trading.application.dto.BrokerOrderResponse;
 import com.recurrentsolution.trading.application.dto.CreateRunRequest;
 import com.recurrentsolution.trading.application.dto.LegResponse;
+import com.recurrentsolution.trading.application.dto.OptionPairResponse;
 import com.recurrentsolution.trading.application.dto.RunResponse;
 import com.recurrentsolution.trading.application.dto.ForceCompleteRunRequest;
 import com.recurrentsolution.trading.application.dto.ReconciliationStatusResponse;
@@ -157,6 +158,15 @@ public class RunController {
     @GetMapping("/{id}/legs")
     public List<LegResponse> getLegs(@PathVariable UUID id) {
         return runQueryService.findLegsByRunId(id);
+    }
+
+    /**
+     * List the phase-spread option pairs (CE/PE) for a run, with phase and status.
+     * Used by the RunDetailPage Phase &amp; Adjustments section. Empty for legacy strategies.
+     */
+    @GetMapping("/{id}/pairs")
+    public List<OptionPairResponse> getPairs(@PathVariable UUID id) {
+        return runQueryService.findPairsByRunId(id);
     }
 
     /**

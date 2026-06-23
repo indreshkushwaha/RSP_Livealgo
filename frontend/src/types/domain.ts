@@ -83,6 +83,8 @@ export interface Run {
   createdBy: string
   // Computed by backend — included in snapshots, not stored
   legs?: Leg[]
+  // Strategy config frozen onto the run at creation (PHASE_SPREAD only; null for legacy).
+  configSnapshot?: PhaseSpreadConfig | null
 }
 
 // ── Leg ────────────────────────────────────────────────────────────────
@@ -110,6 +112,29 @@ export interface Leg {
   exitPrice: string | null
   exitAt: string | null
   legPnl: string | null
+  createdAt: string
+  updatedAt: string
+  // Phase-spread pair linkage (null for legacy single-leg strategies).
+  pairId?: string | null
+  pairRole?: PairRole | null
+}
+
+// ── OptionPair (phase spread) ────────────────────────────────────────────
+export type PairType = 'CE' | 'PE'
+export type PairRole = 'SHORT' | 'LONG'
+export type PairStatus = 'PENDING' | 'ACTIVE' | 'CLOSED' | 'FINAL_CLOSED'
+
+/**
+ * A CE or PE pair in a PHASE_SPREAD run — one short leg + one long hedge.
+ * Mirrors OptionPairResponse.java. `phase` is 0-indexed (rolls of the opposite pair).
+ */
+export interface OptionPair {
+  id: string
+  pairType: PairType
+  status: PairStatus
+  phase: number
+  shortLegId: string
+  longLegId: string
   createdAt: string
   updatedAt: string
 }

@@ -65,4 +65,32 @@ class PositionComparatorTest {
 
         assertThat(mismatches).anyMatch(m -> m.type() == MismatchType.EXTRA_POSITION);
     }
+
+    @Test
+    @DisplayName("rolled-back strike: active leg matches broker, stale closed leg on same token does not flag")
+    void rollReusesStrikeNoFalseMismatch() {
+        UUID runId = UUID.randomUUID();
+        Instrument ce = Instrument.of(100L, "SENSEX2661175400CE", "BFO");
+
+        // Old short on this strike was rolled out and is CLOSED (entry 50, exit 30).
+        Leg oldClosed = Leg.create(runId, 1, ce, OptionType.CE, false, 20,
+                Money.of("5400"), LocalDate.of(2026, 6, 12));
+        oldClosed.recordEntryOrderPlaced(UUID.randomUUID());
+        oldClosed.recordEntryFilled(Money.of("50"), Instant.now());
+        oldClosed.recordExitOrderPlaced(UUID.randomUUID());
+        oldClosed.recordExitFilled(Money.of("30"), Instant.now());
+
+        // A later roll re-selected the same strike — new short is ACTIVE on the same token.
+        Leg newActive = Leg.create(runId, 5, ce, OptionType.CE, false, 20,
+                Money.of("5400"), LocalDate.of(2026, 6, 12));
+        newActive.recordEntryOrderPlaced(UUID.randomUUID());
+        newActive.recordEntryFilled(Money.of("48"), Instant.now());
+
+        // Broker reports the single net position for the active short.
+        var mismatches = comparator.compare(
+                List.of(oldClosed, newActive),
+                List.of(new BrokerPosition(100L, ce.tradingSymbol(), "SELL", 20, "NRML")));
+
+        assertThat(mismatches).isEmpty();
+    }
 }

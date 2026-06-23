@@ -14,7 +14,7 @@
 
 import apiClient from './apiClient'
 import type {
-  Run, Leg, BrokerOrder, AuditEvent, RunState, PageResponse, CreateRunRequest,
+  Run, Leg, OptionPair, BrokerOrder, AuditEvent, RunState, PageResponse, CreateRunRequest,
   ReconciliationStatusResponse, RecoveryAction,
 } from '@/types'
 
@@ -43,6 +43,12 @@ export async function getRun(runId: string): Promise<Run> {
 /** Fetch all legs for a run. */
 export async function getRunLegs(runId: string): Promise<Leg[]> {
   const { data } = await apiClient.get<Leg[]>(`/v1/runs/${runId}/legs`)
+  return data
+}
+
+/** Fetch the phase-spread option pairs (CE/PE) for a run. Empty for legacy strategies. */
+export async function getRunPairs(runId: string): Promise<OptionPair[]> {
+  const { data } = await apiClient.get<OptionPair[]>(`/v1/runs/${runId}/pairs`)
   return data
 }
 

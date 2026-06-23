@@ -3,6 +3,7 @@ package com.recurrentsolution.trading.application.dto;
 import com.recurrentsolution.trading.domain.leg.Leg;
 import com.recurrentsolution.trading.domain.leg.LegStatus;
 import com.recurrentsolution.trading.domain.leg.OptionType;
+import com.recurrentsolution.trading.domain.pair.PairRole;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,7 +28,9 @@ public record LegResponse(
         Instant    entryAt,
         Instant    exitAt,
         String     legPnl,
-        Instant    createdAt
+        Instant    createdAt,
+        UUID       pairId,
+        PairRole   pairRole
 ) {
     public static LegResponse from(Leg leg) {
         return new LegResponse(
@@ -48,7 +51,9 @@ public record LegResponse(
             leg.entryAt(),
             leg.exitAt(),
             leg.legPnl()     != null ? leg.legPnl().amount().toPlainString()     : null,
-            leg.createdAt()
+            leg.createdAt(),
+            leg.pairId(),
+            leg.pairRole()
         );
     }
 }

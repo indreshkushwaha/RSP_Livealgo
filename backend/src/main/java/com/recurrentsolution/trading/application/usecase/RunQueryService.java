@@ -3,6 +3,7 @@ package com.recurrentsolution.trading.application.usecase;
 import com.recurrentsolution.trading.application.dto.AuditEventResponse;
 import com.recurrentsolution.trading.application.dto.BrokerOrderResponse;
 import com.recurrentsolution.trading.application.dto.LegResponse;
+import com.recurrentsolution.trading.application.dto.OptionPairResponse;
 import com.recurrentsolution.trading.application.dto.ReconciliationStatusResponse;
 import com.recurrentsolution.trading.application.dto.RunResponse;
 import com.recurrentsolution.trading.domain.reconciliation.ReconciliationResult;
@@ -10,6 +11,7 @@ import com.recurrentsolution.trading.runtime.reconciliation.RunReconciliationCac
 import com.recurrentsolution.trading.application.port.AuditEventRepository;
 import com.recurrentsolution.trading.application.port.BrokerOrderRepository;
 import com.recurrentsolution.trading.application.port.LegRepository;
+import com.recurrentsolution.trading.application.port.OptionPairRepository;
 import com.recurrentsolution.trading.application.port.RunRepository;
 import com.recurrentsolution.trading.shared.exception.EntityNotFoundException;
 import org.springframework.data.domain.Page;
@@ -44,6 +46,7 @@ public class RunQueryService {
 
     private final RunRepository          runRepository;
     private final LegRepository          legRepository;
+    private final OptionPairRepository   optionPairRepository;
     private final BrokerOrderRepository  brokerOrderRepository;
     private final AuditEventRepository   auditEventRepository;
     private final RunReconciliationCache reconciliationCache;
@@ -51,11 +54,13 @@ public class RunQueryService {
     public RunQueryService(
             RunRepository runRepository,
             LegRepository legRepository,
+            OptionPairRepository optionPairRepository,
             BrokerOrderRepository brokerOrderRepository,
             AuditEventRepository auditEventRepository,
             RunReconciliationCache reconciliationCache) {
         this.runRepository        = Objects.requireNonNull(runRepository);
         this.legRepository        = Objects.requireNonNull(legRepository);
+        this.optionPairRepository = Objects.requireNonNull(optionPairRepository);
         this.brokerOrderRepository = Objects.requireNonNull(brokerOrderRepository);
         this.auditEventRepository = Objects.requireNonNull(auditEventRepository);
         this.reconciliationCache  = Objects.requireNonNull(reconciliationCache);
@@ -98,6 +103,22 @@ public class RunQueryService {
         return legRepository.findByRunIdOrderByLegNumber(runId)
             .stream()
             .map(LegResponse::from)
+            .toList();
+    }
+
+    /**
+     * Return the phase-spread option pairs (CE/PE) for a run, with phase and status.
+     * Used by the {@code GET /v1/runs/{id}/pairs} endpoint. Empty for legacy strategies.
+     *
+     * @throws EntityNotFoundException if the run does not exist
+     */
+    public List<OptionPairResponse> findPairsByRunId(UUID runId) {
+        if (runRepository.findById(runId).isEmpty()) {
+            throw new EntityNotFoundException("Run", runId);
+        }
+        return optionPairRepository.findByRunId(runId)
+            .stream()
+            .map(OptionPairResponse::from)
             .toList();
     }
 

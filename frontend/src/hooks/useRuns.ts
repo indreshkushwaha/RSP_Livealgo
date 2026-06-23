@@ -22,7 +22,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  listRuns, getRun, getRunLegs, getRunOrders,
+  listRuns, getRun, getRunLegs, getRunPairs, getRunOrders,
   getRunStateHistory, getRunAuditEvents, squareOffRun, forceCompleteRun, createRun,
   getReconciliationStatus, recoverRun,
   type ListRunsParams,
@@ -41,6 +41,7 @@ export const runQueryKeys = {
   list:       (params?: ListRunsParams) => ['runs', 'list', params] as const,
   detail:     (id: string) => ['runs', id] as const,
   legs:       (id: string) => ['runs', id, 'legs'] as const,
+  pairs:      (id: string) => ['runs', id, 'pairs'] as const,
   orders:     (id: string) => ['runs', id, 'orders'] as const,
   states:     (id: string) => ['runs', id, 'states'] as const,
   audit:          (id: string) => ['runs', id, 'audit'] as const,
@@ -80,6 +81,16 @@ export function useRunLegs(runId: string) {
   return useQuery({
     queryKey: runQueryKeys.legs(runId),
     queryFn: () => getRunLegs(runId),
+    enabled: Boolean(runId),
+    staleTime: 15_000,
+  })
+}
+
+/** Fetch the phase-spread option pairs (CE/PE) for a run. Empty for legacy strategies. */
+export function useRunPairs(runId: string) {
+  return useQuery({
+    queryKey: runQueryKeys.pairs(runId),
+    queryFn: () => getRunPairs(runId),
     enabled: Boolean(runId),
     staleTime: 15_000,
   })

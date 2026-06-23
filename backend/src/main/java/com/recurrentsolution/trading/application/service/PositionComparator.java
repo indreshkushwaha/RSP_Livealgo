@@ -7,6 +7,7 @@ import com.recurrentsolution.trading.domain.reconciliation.Mismatch;
 import com.recurrentsolution.trading.domain.reconciliation.MismatchType;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +32,15 @@ public class PositionComparator {
 
         List<Mismatch> mismatches = new ArrayList<>();
 
-        for (Leg leg : legs) {
+        // Process legs that expect an open position before zero-expectation (closed/pending)
+        // legs. After a roll re-uses a strike a previously-closed leg held, both legs share the
+        // same token:side key but the broker reports a single net position. Matching the active
+        // leg first lets it claim that position, so the stale closed leg no longer triggers a
+        // false EXTRA_POSITION / POSITION_MISSING pair.
+        List<Leg> ordered = new ArrayList<>(legs);
+        ordered.sort(Comparator.comparingInt(l -> expectedPosition(l).quantity() > 0 ? 0 : 1));
+
+        for (Leg leg : ordered) {
             ExpectedPosition expected = expectedPosition(leg);
             String key = leg.instrument().token() + ":" + expected.side();
             BrokerPosition broker = brokerByKey.remove(key);
