@@ -12,6 +12,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useRunSnapshot } from '@/store/wsStore'
 import EntryFailureBanner from '@/components/run/EntryFailureBanner'
 import RecoveryBanner from '@/components/run/RecoveryBanner'
+import RunActivityFeed from '@/components/run/RunActivityFeed'
 import { isRunFailureState, isRunOperational, isRunTerminal } from '@/types/enums'
 import type { ApiError, OptionPair, PhaseSpreadConfig } from '@/types'
 import { formatDateTime, formatPrice } from '@/utils/format'
@@ -170,6 +171,9 @@ export default function RunDetailPage() {
           <PnlDisplay value={unrealisedPnl} className="mt-1" />
         </Card>
       </div>
+
+      {/* ── Notifications (entry & roll activity) ─────────────────── */}
+      <RunActivityFeed legs={legs} />
 
       {/* ── Phase & Adjustments (phase spread) ───────────────────── */}
       {run.configSnapshot && pairs.length > 0 && (
