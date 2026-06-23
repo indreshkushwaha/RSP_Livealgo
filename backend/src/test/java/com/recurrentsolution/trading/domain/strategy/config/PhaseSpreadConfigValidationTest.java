@@ -78,8 +78,8 @@ class PhaseSpreadConfigValidationTest {
     }
 
     @Test
-    @DisplayName("triggers must contain exactly 4 values")
-    void triggersMustHaveFourValues() {
+    @DisplayName("triggers must contain exactly maxAdjustments values")
+    void triggersMustMatchMaxAdjustments() {
         PhaseSpreadConfig base = validConfig();
         PhaseSpreadConfig config = new PhaseSpreadConfig(
                 base.targetPremium(), base.premiumTolerance(), base.hedgeDistance(),
@@ -87,6 +87,15 @@ class PhaseSpreadConfigValidationTest {
                 base.entryDay(), base.entryTime(), base.exitDay(), base.exitTime(),
                 List.of(76, 98), base.finalTrigger()
         );
+        assertThatThrownBy(config::validate)
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("triggers");
+    }
+
+    @Test
+    @DisplayName("triggers count must equal maxAdjustments")
+    void triggersCountMustEqualMaxAdjustments() {
+        PhaseSpreadConfig config = copyWith(validConfig(), null, null, null, 3, null, null);
         assertThatThrownBy(config::validate)
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("triggers");

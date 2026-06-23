@@ -116,8 +116,9 @@ public final class PhaseSpreadConfig {
         if (exitTime == null) {
             throw new InvalidRequestException("exitTime", "must not be null");
         }
-        if (triggers == null || triggers.size() != 4) {
-            throw new InvalidRequestException("triggers", "must contain exactly 4 values");
+        if (triggers == null || triggers.size() != maxAdjustments) {
+            throw new InvalidRequestException("triggers",
+                    "must contain exactly maxAdjustments (" + maxAdjustments + ") values");
         }
         if (finalTrigger == null) {
             throw new InvalidRequestException("finalTrigger", "must not be null");

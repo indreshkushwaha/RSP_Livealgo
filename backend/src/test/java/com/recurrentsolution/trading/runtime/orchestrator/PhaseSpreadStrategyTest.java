@@ -82,7 +82,7 @@ class PhaseSpreadStrategyTest {
     @DisplayName("returns ClosePairAction for CE at final ce_phase when CE LTP crosses finalTrigger")
     void finalClose() {
         StrategyAction action = strategy.evaluate(
-                context(RunStatus.ACTIVE, Money.of("155"), Money.of("40"), 3, 0, false, false),
+                context(RunStatus.ACTIVE, Money.of("155"), Money.of("40"), 4, 0, false, false),
                 Map.of());
 
         assertThat(action).isInstanceOf(ClosePairAction.class);
@@ -93,7 +93,7 @@ class PhaseSpreadStrategyTest {
     @DisplayName("returns ClosePairAction for PE at final pe_phase when PE LTP crosses finalTrigger")
     void peFinalClose() {
         StrategyAction action = strategy.evaluate(
-                context(RunStatus.ACTIVE, Money.of("40"), Money.of("155"), 0, 3, false, false),
+                context(RunStatus.ACTIVE, Money.of("40"), Money.of("155"), 0, 4, false, false),
                 Map.of());
 
         assertThat(action).isInstanceOf(ClosePairAction.class);
@@ -104,11 +104,52 @@ class PhaseSpreadStrategyTest {
     @DisplayName("CE final close takes priority over PE roll at same tick")
     void ceFinalCloseTakesPriorityOverPeRoll() {
         StrategyAction action = strategy.evaluate(
-                context(RunStatus.ACTIVE, Money.of("155"), Money.of("40"), 3, 0, false, false),
+                context(RunStatus.ACTIVE, Money.of("155"), Money.of("40"), 4, 0, false, false),
                 Map.of());
 
         assertThat(action).isInstanceOf(ClosePairAction.class);
         assertThat(((ClosePairAction) action).pairType()).isEqualTo(PairType.CE);
+    }
+
+    @Test
+    @DisplayName("PE premium at phase 3 rolls CE using triggers[3]")
+    void peRollAtPhase3UsesTrigger4() {
+        StrategyAction roll = strategy.evaluate(
+                context(RunStatus.ACTIVE, Money.of("50"), Money.of("140"), 0, 3, false, false),
+                Map.of());
+        assertThat(roll).isInstanceOf(RollPairAction.class);
+        assertThat(((RollPairAction) roll).pairType()).isEqualTo(PairType.CE);
+
+        StrategyAction noOp = strategy.evaluate(
+                context(RunStatus.ACTIVE, Money.of("50"), Money.of("120"), 0, 3, false, false),
+                Map.of());
+        assertThat(noOp).isInstanceOf(NoOpAction.class);
+    }
+
+    @Test
+    @DisplayName("CE premium at phase 3 rolls PE using triggers[3]")
+    void ceRollAtPhase3UsesTrigger4() {
+        StrategyAction roll = strategy.evaluate(
+                context(RunStatus.ACTIVE, Money.of("140"), Money.of("50"), 3, 0, false, false),
+                Map.of());
+        assertThat(roll).isInstanceOf(RollPairAction.class);
+        assertThat(((RollPairAction) roll).pairType()).isEqualTo(PairType.PE);
+
+        StrategyAction noOp = strategy.evaluate(
+                context(RunStatus.ACTIVE, Money.of("120"), Money.of("50"), 3, 0, false, false),
+                Map.of());
+        assertThat(noOp).isInstanceOf(NoOpAction.class);
+    }
+
+    @Test
+    @DisplayName("at phase 3 premium above finalTrigger still rolls instead of final-close")
+    void noFinalCloseAtPhase3() {
+        StrategyAction action = strategy.evaluate(
+                context(RunStatus.ACTIVE, Money.of("50"), Money.of("155"), 0, 3, false, false),
+                Map.of());
+
+        assertThat(action).isInstanceOf(RollPairAction.class);
+        assertThat(((RollPairAction) action).pairType()).isEqualTo(PairType.CE);
     }
 
     @Test

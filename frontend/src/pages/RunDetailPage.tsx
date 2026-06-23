@@ -19,13 +19,12 @@ import { formatDateTime, formatPrice } from '@/utils/format'
 
 /**
  * Derive what an ACTIVE pair is waiting for next, matching PhaseSpreadStrategy.evaluate:
- *   - At the final phase (phase >= maxAdjustments - 1): the pair final-closes when its
+ *   - At the final phase (phase >= maxAdjustments): the pair final-closes when its
  *     short premium >= finalTrigger.
  *   - Otherwise: when the short premium >= triggers[phase], the OPPOSITE pair rolls.
  */
 function nextTriggerFor(pair: OptionPair, config: PhaseSpreadConfig) {
-  const finalIdx = config.maxAdjustments - 1
-  const isFinal = pair.phase >= finalIdx
+  const isFinal = pair.phase >= config.maxAdjustments
   const threshold = isFinal ? config.finalTrigger : config.triggers[pair.phase]
   const action = isFinal ? `Final-close ${pair.pairType}` : `Roll ${pair.pairType === 'CE' ? 'PE' : 'CE'}`
   return { threshold, action, isFinal }

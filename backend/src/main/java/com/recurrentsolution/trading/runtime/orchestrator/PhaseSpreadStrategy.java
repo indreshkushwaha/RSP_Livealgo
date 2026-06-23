@@ -94,7 +94,7 @@ public class PhaseSpreadStrategy implements Strategy {
         int cePhase = cePair.phase();
         int finalTrigger = config.finalTrigger();
 
-        if (cePair.status() == PairStatus.ACTIVE && cePhase >= maxAdj - 1) {
+        if (cePair.status() == PairStatus.ACTIVE && cePhase >= maxAdj) {
             if (shortCeLtp.amount().compareTo(BigDecimal.valueOf(finalTrigger)) >= 0) {
                 return new ClosePairAction(PairType.CE, "Final trigger reached at premium " + shortCeLtp);
             }
@@ -107,7 +107,7 @@ public class PhaseSpreadStrategy implements Strategy {
         if (ctx.isRollInProgress(PairType.PE)) {
             return NoOpAction.INSTANCE;
         }
-        if (cePhase >= maxAdj - 1) {
+        if (cePhase >= maxAdj) {
             return NoOpAction.INSTANCE;
         }
 
@@ -142,7 +142,7 @@ public class PhaseSpreadStrategy implements Strategy {
         int pePhase = pePair.phase();
         int finalTrigger = config.finalTrigger();
 
-        if (pePair.status() == PairStatus.ACTIVE && pePhase >= maxAdj - 1) {
+        if (pePair.status() == PairStatus.ACTIVE && pePhase >= maxAdj) {
             if (shortPeLtp.amount().compareTo(BigDecimal.valueOf(finalTrigger)) >= 0) {
                 return new ClosePairAction(PairType.PE, "Final trigger reached at premium " + shortPeLtp);
             }
@@ -155,7 +155,7 @@ public class PhaseSpreadStrategy implements Strategy {
         if (ctx.isRollInProgress(PairType.CE)) {
             return NoOpAction.INSTANCE;
         }
-        if (pePhase >= maxAdj - 1) {
+        if (pePhase >= maxAdj) {
             return NoOpAction.INSTANCE;
         }
 
