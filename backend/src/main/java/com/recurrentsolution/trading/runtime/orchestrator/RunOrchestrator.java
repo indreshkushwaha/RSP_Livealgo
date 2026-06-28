@@ -678,6 +678,21 @@ public class RunOrchestrator implements TickListener {
         if (shortLeg == null || longLeg == null) return;
         if (shortLeg.status() != LegStatus.ACTIVE || longLeg.status() != LegStatus.ACTIVE) return;
 
+        PhaseSpreadConfig config = run.configSnapshot();
+        List<SensexOptionInstrument> chain = instrumentMasterService.loadSensexOptions(run.expiryDate());
+        PairLegSelection selection = pairType == PairType.CE
+                ? strikeSelectionService.selectCePair(config, chain)
+                : strikeSelectionService.selectPePair(config, chain);
+
+        boolean samePair = selection.shortLeg().instrument().equals(shortLeg.instrument())
+                && selection.longLeg().instrument().equals(longLeg.instrument());
+        if (samePair) {
+            log.info("RunOrchestrator: roll resolves to same pair, skipping broker round-trip runId={} pairType={} phase={}",
+                    run.id(), pairType, pair.phase());
+            incrementPhaseOwnerAndRefresh(run, pairType);
+            return;
+        }
+
         pendingRolls.put(run.id(), new PendingRoll(
                 pairType, RollStage.CLOSING, PairLegStage.COVER_SHORT, pair.id(),
                 shortLeg.id(), longLeg.id(), null, null, null,
@@ -1941,7 +1956,16 @@ public class RunOrchestrator implements TickListener {
     }
 
     private void completeRoll(Run run, List<OptionPair> pairs, PendingRoll roll) {
+        pendingRolls.remove(run.id());
         PairType phaseOwner = phaseOwnerForRoll(roll.pairType());
+        int newPhase = incrementPhaseOwnerAndRefresh(run, roll.pairType());
+        log.info("RunOrchestrator: roll complete runId={} rolled={} phaseOwner={} newPhase={}",
+                run.id(), roll.pairType(), phaseOwner, newPhase);
+    }
+
+    private int incrementPhaseOwnerAndRefresh(Run run, PairType rolledPair) {
+        PairType phaseOwner = phaseOwnerForRoll(rolledPair);
+        List<OptionPair> pairs = optionPairRepository.findByRunId(run.id());
         OptionPair phasePair = pairs.stream()
                 .filter(p -> p.pairType() == phaseOwner)
                 .findFirst()
@@ -1950,15 +1974,11 @@ public class RunOrchestrator implements TickListener {
             phasePair.incrementPhase();
             optionPairRepository.save(phasePair);
         }
-        pendingRolls.remove(run.id());
-
         List<Leg> legs = legRepository.findByRunIdOrderByLegNumber(run.id());
         pairs = optionPairRepository.findByRunId(run.id());
         refreshAllLegSubscriptions(run.id(), legs, pairs);
         runCache.put(run, legs, pairs);
-        log.info("RunOrchestrator: roll complete runId={} rolled={} phaseOwner={} newPhase={}",
-                run.id(), roll.pairType(), phaseOwner,
-                phasePair != null ? phasePair.phase() : -1);
+        return phasePair != null ? phasePair.phase() : -1;
     }
 
     /** Cross-side rolls: PE leg roll increments CE phase; CE leg roll increments PE phase. */

@@ -126,6 +126,57 @@ class RunOrchestratorRollPairTest {
         assertThat(cePair.phase()).isZero();
     }
 
+    @Test
+    @DisplayName("PE roll skips broker orders when selection matches current pair")
+    void rollPePairSkipsBrokerWhenSelectionMatchesCurrentPair() throws Exception {
+        OptionPair cePair = setupActiveEntry();
+        OptionPair pePair = pairs.stream().filter(p -> p.pairType() == PairType.PE).findFirst().orElseThrow();
+
+        when(strikeSelectionService.selectPePair(any(), any())).thenReturn(buildSamePeSelectionAsHeld());
+        when(instrumentMasterService.loadSensexOptions(any())).thenReturn(List.of());
+        when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        when(optionPairRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        invokeHandleRollPair(PairType.PE);
+
+        verify(brokerClient, never()).placeOrder(any());
+        verify(orderRepository, never()).save(any());
+        assertThat(cePair.phase()).isEqualTo(1);
+        assertThat(pePair.phase()).isZero();
+    }
+
+    @Test
+    @DisplayName("CE roll skips broker orders when selection matches current pair")
+    void rollCePairSkipsBrokerWhenSelectionMatchesCurrentPair() throws Exception {
+        setupActiveEntry();
+        OptionPair cePair = pairs.stream().filter(p -> p.pairType() == PairType.CE).findFirst().orElseThrow();
+        OptionPair pePair = pairs.stream().filter(p -> p.pairType() == PairType.PE).findFirst().orElseThrow();
+
+        when(strikeSelectionService.selectCePair(any(), any())).thenReturn(buildSameCeSelectionAsHeld());
+        when(instrumentMasterService.loadSensexOptions(any())).thenReturn(List.of());
+        when(optionPairRepository.findByRunId(runId)).thenReturn(pairs);
+        when(legRepository.findByRunIdOrderByLegNumber(runId))
+                .thenReturn(runCache.get(runId).orElseThrow().legs());
+        when(optionPairRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        invokeHandleRollPair(PairType.CE);
+
+        verify(brokerClient, never()).placeOrder(any());
+        verify(orderRepository, never()).save(any());
+        assertThat(pePair.phase()).isEqualTo(1);
+        assertThat(cePair.phase()).isZero();
+    }
+
+    private void invokeHandleRollPair(PairType rollPairType) throws Exception {
+        Method handleRollPair = RunOrchestrator.class.getDeclaredMethod(
+                "handleRollPair", RunCache.RunSnapshot.class, RollPairAction.class);
+        handleRollPair.setAccessible(true);
+        RunCache.RunSnapshot snapshot = runCache.get(runId).orElseThrow();
+        handleRollPair.invoke(orchestrator, snapshot, new RollPairAction(rollPairType));
+    }
+
     private OptionPair setupActiveEntry() {
         SpreadLegSelection selection = buildInitialSelection();
         EnterSpreadEntryPlanner.Plan entryPlan = enterSpreadEntryPlanner.plan(run, selection);
@@ -256,6 +307,20 @@ class RunOrchestratorRollPairTest {
         return new PairLegSelection(
                 resolved(79101, "SENSEX2560979100PE", 79100, OptionType.PE, false),
                 resolved(78801, "SENSEX2560978800PE", 78800, OptionType.PE, true)
+        );
+    }
+
+    private PairLegSelection buildSamePeSelectionAsHeld() {
+        return new PairLegSelection(
+                resolved(79002, "SENSEX2560979000PE", 79000, OptionType.PE, false),
+                resolved(78702, "SENSEX2560978700PE", 78700, OptionType.PE, true)
+        );
+    }
+
+    private PairLegSelection buildSameCeSelectionAsHeld() {
+        return new PairLegSelection(
+                resolved(79001, "SENSEX2560979000CE", 79000, OptionType.CE, false),
+                resolved(79301, "SENSEX2560979300CE", 79300, OptionType.CE, true)
         );
     }
 
