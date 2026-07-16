@@ -79,7 +79,8 @@ class CreateRunUseCaseTest {
                 LocalDate.now().plusDays(2),
                 new BigDecimal("5000"),
                 1,
-                50
+                50,
+                null
         );
 
         RunResponse response = useCase.execute(request, userId.toString());
@@ -108,7 +109,8 @@ class CreateRunUseCaseTest {
                 expiryDate,
                 new BigDecimal("10000"),
                 1,
-                20
+                20,
+                null
         );
 
         RunResponse response = useCase.execute(request, userId.toString());
