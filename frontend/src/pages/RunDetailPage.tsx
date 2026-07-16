@@ -182,7 +182,7 @@ export default function RunDetailPage() {
             subtitle="Where each pair is in its roll lifecycle and the premium it is watching"
           />
           <Card.Body>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 ">
               {pairs.map((pair) => {
                 const config = run.configSnapshot!
                 const { threshold, action, isFinal } = nextTriggerFor(pair, config)
@@ -209,19 +209,19 @@ export default function RunDetailPage() {
                       <div>
                         <p className="text-slate-500">Premium (short)</p>
                         <p className="text-slate-800 font-mono mt-0.5">
-                          {isActive ? formatPrice(shortLtp) : '—'}
+                          {isActive ? 'XXXX' : '—'}
                         </p>
                       </div>
                       <div>
                         <p className="text-slate-500">Next trigger</p>
                         <p className="text-slate-800 font-mono mt-0.5">
-                          {isActive ? `₹${threshold}` : '—'}
+                          {isActive ? `XXXX` : '—'}
                         </p>
                       </div>
                     </div>
                     {isActive && (
                       <p className="text-[11px] text-slate-500 mt-2">
-                        {action} when short premium ≥ ₹{threshold}
+                        {action} when short premium ≥ ₹{'XXXX'}
                         {isFinal ? ' (final phase)' : ''}
                       </p>
                     )}
@@ -255,8 +255,8 @@ export default function RunDetailPage() {
                     ? `₹${run.configSnapshot.targetProfitAmount}`
                     : 'Disabled',
                 },
-                { label: 'Triggers', value: run.configSnapshot.triggers.join(' · ') },
-                { label: 'Final Trigger', value: `₹${run.configSnapshot.finalTrigger}` },
+                { label: 'Triggers',  value: 'XXXX · XXXX · XXXX · XXXX' },
+                { label: 'Final Trigger', value: 'XXXX' },
               ].map(({ label, value }) => (
                 <div key={label}>
                   <dt className="text-xs text-slate-500">{label}</dt>

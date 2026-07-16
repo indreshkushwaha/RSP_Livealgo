@@ -400,7 +400,7 @@ export function StrategyDefaultsSection() {
               </div>
             </div>
 
-            <div>
+            <div hidden>
               <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wide mb-3">
                 Phase Triggers
               </h3>
