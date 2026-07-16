@@ -1,0 +1,1 @@
+ALTER TABLE run ADD COLUMN margin NUMERIC(15,2);

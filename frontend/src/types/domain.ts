@@ -51,6 +51,7 @@ export interface CreateRunRequest {
   maxLossLimit: number
   lotSize: number
   quantityPerLot: number
+  margin: number
 }
 
 // ── Run ────────────────────────────────────────────────────────────────
@@ -67,6 +68,7 @@ export interface Run {
   maxLossLimit: string       // NUMERIC serialised as string
   lotSize: number
   quantityPerLot: number
+  margin: string | null      // NUMERIC serialised as string; null for legacy runs
   realisedPnl: string        // NUMERIC serialised as string
   unrealisedPnl: string
   totalCharges: string

@@ -16,7 +16,8 @@ public record CreateRunRequest(
         LocalDate  expiryDate,
         BigDecimal maxLossLimit,
         Integer    lotSize,
-        Integer    quantityPerLot
+        Integer    quantityPerLot,
+        BigDecimal margin
 ) {
 
     public String resolvedStrategyName() {
@@ -63,5 +64,15 @@ public record CreateRunRequest(
             throw new InvalidRequestException("quantityPerLot", "must be greater than 0");
         }
         return quantityPerLot;
+    }
+
+    public BigDecimal validatedMargin() {
+        if (margin == null) {
+            return null;
+        }
+        if (margin.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("margin", "must be positive");
+        }
+        return margin;
     }
 }

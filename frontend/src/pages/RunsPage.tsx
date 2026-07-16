@@ -8,8 +8,31 @@ import { PnlDisplay } from '@/components/common/PnlDisplay'
 import { Spinner } from '@/components/common/Spinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useRuns } from '@/hooks/useRuns'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, formatPercent } from '@/utils/format'
+import { cn } from '@/utils/cn'
 import type { Run } from '@/types'
+
+/**
+ * runPnlPercent — % P&L relative to the margin blocked for a run.
+ * Returns null when the run has no stored margin (legacy runs) so callers
+ * can render a neutral placeholder instead of a misleading percentage.
+ */
+function runPnlPercent(run: Run): number | null {
+  const margin = run.margin !== null ? parseFloat(run.margin) : NaN
+  if (isNaN(margin) || margin <= 0) return null
+  const totalPnl = parseFloat(run.realisedPnl) + parseFloat(run.unrealisedPnl)
+  return (totalPnl / margin) * 100
+}
+
+function PnlPercentDisplay({ run }: { run: Run }) {
+  const pct = runPnlPercent(run)
+  const colourClass =
+    pct === null ? 'text-slate-600'
+    : pct > 0 ? 'text-green-600'
+    : pct < 0 ? 'text-red-600'
+    : 'text-slate-600'
+  return <span className={cn('text-sm font-mono', colourClass)}>{formatPercent(pct)}</span>
+}
 
 /**
  * Runs page — full list of all runs with status and P&L.
@@ -117,6 +140,10 @@ export default function RunsPage() {
                       <p className="text-xs text-slate-500">MTM</p>
                       <PnlDisplay value={run.unrealisedPnl} size="sm" />
                     </div>
+                    <div>
+                      <p className="text-xs text-slate-500">% P&amp;L</p>
+                      <PnlPercentDisplay run={run} />
+                    </div>
                   </div>
                 </button>
               ))}
@@ -127,7 +154,7 @@ export default function RunsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
-                    {['Instrument', 'Strategy', 'Expiry', 'Status', 'Realised P&L', 'MTM', 'Created'].map((h) => (
+                    {['Instrument', 'Strategy', 'Expiry', 'Status', 'Realised P&L', 'MTM', '% P&L', 'Created'].map((h) => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wide">
                         {h}
                       </th>
@@ -152,6 +179,7 @@ export default function RunsPage() {
                       </td>
                       <td className="px-4 py-3"><PnlDisplay value={run.realisedPnl} size="sm" /></td>
                       <td className="px-4 py-3"><PnlDisplay value={run.unrealisedPnl} size="sm" /></td>
+                      <td className="px-4 py-3"><PnlPercentDisplay run={run} /></td>
                       <td className="px-4 py-3 text-slate-500 text-xs">{formatDateTime(run.createdAt)}</td>
                     </tr>
                   ))}

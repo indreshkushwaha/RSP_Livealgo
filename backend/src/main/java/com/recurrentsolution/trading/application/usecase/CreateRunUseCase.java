@@ -82,6 +82,7 @@ public class CreateRunUseCase {
                 Money.of(request.validatedMaxLossLimit()),
                 request.validatedLotSize(),
                 request.validatedQuantityPerLot(),
+                request.validatedMargin() != null ? Money.of(request.validatedMargin()) : null,
                 UUID.randomUUID(),
                 configSnapshot,
                 createdBy
@@ -105,6 +106,7 @@ public class CreateRunUseCase {
                 Money.of(request.validatedMaxLossLimit()),
                 request.validatedLotSize(),
                 request.validatedQuantityPerLot(),
+                request.validatedMargin() != null ? Money.of(request.validatedMargin()) : null,
                 createdBy
         );
 

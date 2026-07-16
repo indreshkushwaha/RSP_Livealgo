@@ -43,6 +43,10 @@ public class RunJpaEntity {
     @Column(name = "quantity_per_lot", nullable = false)
     private int quantityPerLot;
 
+    @Column(name = "margin", precision = 15, scale = 2)
+    @Convert(converter = MoneyConverter.class)
+    private com.recurrentsolution.trading.domain.common.Money margin;
+
     @Column(name = "realised_pnl", nullable = false, precision = 15, scale = 2)
     @Convert(converter = MoneyConverter.class)
     private com.recurrentsolution.trading.domain.common.Money realisedPnl;

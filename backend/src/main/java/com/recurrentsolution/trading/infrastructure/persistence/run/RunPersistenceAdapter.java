@@ -104,6 +104,7 @@ public class RunPersistenceAdapter implements RunRepository, RunStateRepository 
         e.setMaxLossLimit(r.maxLossLimit());
         e.setLotSize(r.lotSize());
         e.setQuantityPerLot(r.quantityPerLot());
+        e.setMargin(r.margin());
         e.setRealisedPnl(r.realisedPnl());
         e.setUnrealisedPnl(r.unrealisedPnl());
         e.setTotalCharges(r.totalCharges());
@@ -126,7 +127,7 @@ public class RunPersistenceAdapter implements RunRepository, RunStateRepository 
     private Run toDomain(RunJpaEntity e) {
         return Run.reconstitute(
             e.getId(), e.getStrategyName(), e.getTargetInstrument(), e.getExpiryDate(),
-            e.getMaxLossLimit(), e.getLotSize(), e.getQuantityPerLot(),
+            e.getMaxLossLimit(), e.getLotSize(), e.getQuantityPerLot(), e.getMargin(),
             RunStatus.valueOf(e.getStatus()),
             e.getRealisedPnl()   != null ? e.getRealisedPnl()   : Money.ZERO,
             e.getUnrealisedPnl() != null ? e.getUnrealisedPnl() : Money.ZERO,

@@ -13,6 +13,16 @@ const STRATEGIES = [
   { label: 'Short Straddle (NIFTY)', value: RUN_STRATEGY_NAME.SHORT_STRADDLE, instrument: 'NIFTY', qtyPerLot: 50 },
 ] as const
 
+const MARGIN_STORAGE_KEY = 'liveAlgo:lastMargin'
+
+function getStoredMargin(): string {
+  try {
+    return localStorage.getItem(MARGIN_STORAGE_KEY) ?? '120000'
+  } catch {
+    return '120000'
+  }
+}
+
 type FormState = {
   strategyName: string
   targetInstrument: string
@@ -20,6 +30,7 @@ type FormState = {
   maxLossLimit: string
   lotSize: string
   quantityPerLot: string
+  margin: string
 }
 
 type FieldErrors = Partial<Record<keyof FormState, string>>
@@ -52,6 +63,11 @@ function validateForm(form: FormState): FieldErrors {
   const qty = Number(form.quantityPerLot)
   if (!form.quantityPerLot.trim() || !Number.isInteger(qty) || qty <= 0) {
     errors.quantityPerLot = 'Quantity per lot must be a positive whole number'
+  }
+
+  const margin = Number(form.margin)
+  if (!form.margin.trim() || Number.isNaN(margin) || margin <= 0) {
+    errors.margin = 'Margin must be greater than 0'
   }
 
   return errors
@@ -104,6 +120,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
     maxLossLimit: '10000',
     lotSize: '1',
     quantityPerLot: String(STRATEGIES[0].qtyPerLot),
+    margin: getStoredMargin(),
   })
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
@@ -123,6 +140,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
         : '10000',
       lotSize: '1',
       quantityPerLot: String(STRATEGIES[0].qtyPerLot),
+      margin: getStoredMargin(),
     })
   }, [open, phaseSpreadConfig, nearestExpiry])
 
@@ -178,11 +196,17 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
       maxLossLimit: Number(form.maxLossLimit),
       lotSize: Number(form.lotSize),
       quantityPerLot: Number(form.quantityPerLot),
+      margin: Number(form.margin),
     }
 
     setServerError(null)
     try {
       const created = await createMutation.mutateAsync(request)
+      try {
+        localStorage.setItem(MARGIN_STORAGE_KEY, form.margin)
+      } catch {
+        // ignore storage failures (e.g. private browsing mode)
+      }
       onCreated?.(created.id)
       onClose()
     } catch (err) {
@@ -260,7 +284,7 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <Field
               label="Max Loss (₹)"
               hint="Stoploss limit for this run"
@@ -293,6 +317,20 @@ export function CreateRunModal({ open, onClose, onCreated }: CreateRunModalProps
                 value={form.quantityPerLot}
                 onChange={(e) => updateField('quantityPerLot', e.target.value)}
                 className={cn(inputClass, fieldBorder('quantityPerLot'))}
+              />
+            </Field>
+            <Field
+              label="Margin (₹)"
+              hint="Capital blocked for this run"
+              {...fieldErrorProps(displayErrors, 'margin')}
+            >
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={form.margin}
+                onChange={(e) => updateField('margin', e.target.value)}
+                className={cn(inputClass, fieldBorder('margin'))}
               />
             </Field>
           </div>

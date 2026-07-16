@@ -4,7 +4,7 @@ import { Activity } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { Card } from '@/components/common/Card'
 import { Spinner } from '@/components/common/Spinner'
-import { DEMO_CREDENTIALS, login } from '@/services/authService'
+import { login } from '@/services/authService'
 import { useAuthStore } from '@/store/authStore'
 import type { ApiError } from '@/types'
 
@@ -26,11 +26,6 @@ export default function LoginPage() {
     },
   })
 
-  const fillDemo = () => {
-    setEmail(DEMO_CREDENTIALS.email)
-    setPassword(DEMO_CREDENTIALS.password)
-  }
-
   const errorMessage = loginMutation.isError
     ? ((loginMutation.error as unknown as ApiError)?.detail ?? 'Login failed')
     : null
@@ -50,23 +45,6 @@ export default function LoginPage() {
 
         <Card>
           <div className="px-6 py-6 space-y-4">
-            <div className="rounded-lg bg-slate-100/60 border border-slate-300 px-4 py-3 space-y-1">
-              <p className="text-xs font-medium text-slate-700">Demo account</p>
-              <p className="text-xs text-slate-500">
-                Email: <code className="text-brand-600">{DEMO_CREDENTIALS.email}</code>
-              </p>
-              <p className="text-xs text-slate-500">
-                Password: <code className="text-brand-600">{DEMO_CREDENTIALS.password}</code>
-              </p>
-              <button
-                type="button"
-                onClick={fillDemo}
-                className="text-xs text-brand-600 hover:text-brand-500 mt-1"
-              >
-                Use demo credentials
-              </button>
-            </div>
-
             <div className="space-y-1.5">
               <label className="block text-xs text-slate-600" htmlFor="email">Email</label>
               <input

@@ -16,6 +16,17 @@ export function formatPnl(value: number | string | null | undefined): string {
 }
 
 /**
+ * formatPercent — formats a percentage value for display.
+ * Returns a string with sign and 2 decimal places.
+ * Example: 12.345 → "+12.34%"
+ *          -5     → "-5.00%"
+ */
+export function formatPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined || isNaN(value)) return '—'
+  return `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(2)}%`
+}
+
+/**
  * formatPrice — formats an option price.
  * Example: "123.45" → "₹123.45"
  */

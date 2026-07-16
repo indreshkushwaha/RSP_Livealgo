@@ -74,6 +74,7 @@ public class Run {
     private final Money maxLossLimit;
     private final int   lotSize;
     private final int   quantityPerLot;
+    private final Money margin;
 
     // ── Configuration Snapshots (frozen at creation) ──────────────────────
     private final UUID configSnapshotId;
@@ -119,6 +120,7 @@ public class Run {
             Money maxLossLimit,
             int lotSize,
             int quantityPerLot,
+            Money margin,
             RunStatus status,
             Money realisedPnl,
             Money unrealisedPnl,
@@ -143,6 +145,7 @@ public class Run {
         this.maxLossLimit     = Objects.requireNonNull(maxLossLimit);
         this.lotSize          = lotSize;
         this.quantityPerLot   = quantityPerLot;
+        this.margin           = margin;
         this.status           = Objects.requireNonNull(status);
         this.realisedPnl      = realisedPnl;
         this.unrealisedPnl    = unrealisedPnl;
@@ -176,6 +179,24 @@ public class Run {
             int lotSize,
             int quantityPerLot,
             String createdBy) {
+        return create(strategyName, targetInstrument, expiryDate, maxLossLimit, lotSize, quantityPerLot, null, createdBy);
+    }
+
+    /**
+     * Create a new Run in AWAITING_ENTRY state.
+     * Called by the CreateRunUseCase, never by the orchestrator.
+     *
+     * @param margin optional margin blocked for this run (nullable); if present, must be positive.
+     */
+    public static Run create(
+            String strategyName,
+            String targetInstrument,
+            LocalDate expiryDate,
+            Money maxLossLimit,
+            int lotSize,
+            int quantityPerLot,
+            Money margin,
+            String createdBy) {
         Objects.requireNonNull(strategyName,     "strategyName must not be null");
         Objects.requireNonNull(targetInstrument, "targetInstrument must not be null");
         Objects.requireNonNull(expiryDate,       "expiryDate must not be null");
@@ -186,6 +207,9 @@ public class Run {
         }
         if (lotSize <= 0)          throw new IllegalArgumentException("lotSize must be > 0");
         if (quantityPerLot <= 0)   throw new IllegalArgumentException("quantityPerLot must be > 0");
+        if (margin != null && !margin.isPositive()) {
+            throw new IllegalArgumentException("margin must be positive, got: " + margin);
+        }
 
         Instant now = Instant.now();
         Run run = new Run(
@@ -196,6 +220,7 @@ public class Run {
             maxLossLimit,
             lotSize,
             quantityPerLot,
+            margin,
             RunStatus.AWAITING_ENTRY,
             Money.ZERO, Money.ZERO, Money.ZERO,
             null, null, null, null, null, null, 0, 0L,
@@ -220,6 +245,26 @@ public class Run {
             UUID configSnapshotId,
             PhaseSpreadConfig configSnapshot,
             String createdBy) {
+        return createScheduled(strategyName, targetInstrument, expiryDate, maxLossLimit, lotSize, quantityPerLot,
+            null, configSnapshotId, configSnapshot, createdBy);
+    }
+
+    /**
+     * Create a new Run in SCHEDULED state.
+     *
+     * @param margin optional margin blocked for this run (nullable); if present, must be positive.
+     */
+    public static Run createScheduled(
+            String strategyName,
+            String targetInstrument,
+            LocalDate expiryDate,
+            Money maxLossLimit,
+            int lotSize,
+            int quantityPerLot,
+            Money margin,
+            UUID configSnapshotId,
+            PhaseSpreadConfig configSnapshot,
+            String createdBy) {
         Objects.requireNonNull(strategyName,     "strategyName must not be null");
         Objects.requireNonNull(targetInstrument, "targetInstrument must not be null");
         Objects.requireNonNull(expiryDate,       "expiryDate must not be null");
@@ -230,6 +275,9 @@ public class Run {
         }
         if (lotSize <= 0)          throw new IllegalArgumentException("lotSize must be > 0");
         if (quantityPerLot <= 0)   throw new IllegalArgumentException("quantityPerLot must be > 0");
+        if (margin != null && !margin.isPositive()) {
+            throw new IllegalArgumentException("margin must be positive, got: " + margin);
+        }
 
         Instant now = Instant.now();
         Run run = new Run(
@@ -240,6 +288,7 @@ public class Run {
             maxLossLimit,
             lotSize,
             quantityPerLot,
+            margin,
             RunStatus.SCHEDULED,
             Money.ZERO, Money.ZERO, Money.ZERO,
             null, null, null, null, null, null, 0, 0L,
@@ -280,8 +329,47 @@ public class Run {
             String createdBy,
             UUID configSnapshotId,
             PhaseSpreadConfig configSnapshot) {
+        return reconstitute(id, strategyName, targetInstrument, expiryDate,
+                maxLossLimit, lotSize, quantityPerLot, null, status,
+                realisedPnl, unrealisedPnl, totalCharges,
+                entryAt, exitAt, entrySpotPrice, exitSpotPrice,
+                brokerSessionId, failureReason, recoveryAttempts,
+                version, createdAt, updatedAt, createdBy,
+                configSnapshotId, configSnapshot);
+    }
+
+    /**
+     * Reconstitute a Run from persistent storage.
+     * Only called by the JPA adapter — not by domain or application code.
+     */
+    public static Run reconstitute(
+            UUID id,
+            String strategyName,
+            String targetInstrument,
+            LocalDate expiryDate,
+            Money maxLossLimit,
+            int lotSize,
+            int quantityPerLot,
+            Money margin,
+            RunStatus status,
+            Money realisedPnl,
+            Money unrealisedPnl,
+            Money totalCharges,
+            Instant entryAt,
+            Instant exitAt,
+            Money entrySpotPrice,
+            Money exitSpotPrice,
+            UUID brokerSessionId,
+            String failureReason,
+            int recoveryAttempts,
+            long version,
+            Instant createdAt,
+            Instant updatedAt,
+            String createdBy,
+            UUID configSnapshotId,
+            PhaseSpreadConfig configSnapshot) {
         return new Run(id, strategyName, targetInstrument, expiryDate,
-                maxLossLimit, lotSize, quantityPerLot, status,
+                maxLossLimit, lotSize, quantityPerLot, margin, status,
                 realisedPnl, unrealisedPnl, totalCharges,
                 entryAt, exitAt, entrySpotPrice, exitSpotPrice,
                 brokerSessionId, failureReason, recoveryAttempts,
@@ -520,6 +608,7 @@ public class Run {
     public Money       maxLossLimit()     { return maxLossLimit;     }
     public int         lotSize()          { return lotSize;           }
     public int         quantityPerLot()   { return quantityPerLot;   }
+    public Money       margin()           { return margin;           }
     public RunStatus   status()           { return status;           }
     public Money       realisedPnl()      { return realisedPnl;      }
     public Money       unrealisedPnl()    { return unrealisedPnl;    }
